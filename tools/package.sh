@@ -26,7 +26,7 @@ pack() {
     for j in "$P"/harness/lib/*.jar; do
         unzip -qo "$j" -d "$S" -x 'META-INF/*'
     done
-    cp "$P/LICENSE" "$P/COPYING" "$P/NOTICE" "$P/harness/lib/ASM-LICENSE.txt" "$S/META-INF/licenses/"
+    cp "$P/LICENSE" "$P/LICENSES/GPL-3.0.txt" "$P/NOTICE" "$P/harness/lib/ASM-LICENSE.txt" "$S/META-INF/licenses/"
     printf 'type=release\nversion=%s\n' "$V" > "$S/vellum-build.properties"
     printf 'Main-Class: vellum.launch.%s\nImplementation-Title: Vellum %s\nImplementation-Version: %s\n' "$MAIN" "$1" "$V" > "$B/manifest-$1.txt"
     jrun jar --create --file "$B/vellum-$1-$V.jar" --manifest "$B/manifest-$1.txt" -C "$S" .

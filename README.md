@@ -31,5 +31,5 @@ That script is untested so far.
 
 ## Licence
 
-LGPL-3.0-or-later, see [LICENSE](LICENSE) and [COPYING](COPYING). Third-party notices are in [NOTICE](NOTICE). The loader icons in `icons/`
+LGPL-3.0-or-later, see [LICENSE](LICENSE). The GPL-3.0 text it builds on is in [LICENSES](LICENSES/GPL-3.0.txt). Third-party notices are in [NOTICE](NOTICE). The loader icons in `icons/`
 keep their own licences, one file per icon.
