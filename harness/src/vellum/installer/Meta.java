@@ -38,7 +38,7 @@ public final class Meta {
         return p == null || p.isBlank() ? null : p;
     }
 
-    static String versionsUrl(String base) {
+    public static String versionsUrl(String base) {
         String b = base == null ? DEFAULT_BASE : base;
         return (b.endsWith("/") ? b.substring(0, b.length() - 1) : b) + "/v1/versions.json";
     }

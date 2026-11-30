@@ -100,14 +100,14 @@ public final class Hosts {
         return allowFile && url.regionMatches(true, 0, "file:", 0, 5);
     }
 
-    URI check(Kind kind, String url) {
+    public URI check(Kind kind, String url) {
         if (isFile(url)) {
             return parse(url);
         }
         return policy(kind).check(url);
     }
 
-    URI checkRedirect(Kind kind, String url) {
+    public URI checkRedirect(Kind kind, String url) {
         return policy(kind).checkRedirect(url);
     }
 }
