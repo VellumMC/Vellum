@@ -314,7 +314,7 @@ final class InstallerWindow {
 
             @Override
             protected Catalog doInBackground() throws Exception {
-                return Catalog.load(hosts, Bundled.fromResources(), false, Cli.AGENT, m -> notes.append(m).append('\n'));
+                return Catalog.load(hosts, Bundled.fromResources(), false, Cli.USER_AGENT, m -> notes.append(m).append('\n'));
             }
 
             @Override
@@ -400,10 +400,10 @@ final class InstallerWindow {
             protected Report doInBackground() throws Exception {
                 Progress progress = (m, f) -> publish(new Object[]{m, f});
                 if (server) {
-                    return ServerInstall.install(hosts, Cli.AGENT, pick, mc, dir, fetchServer, accept, progress);
+                    return ServerInstall.install(hosts, Cli.USER_AGENT, pick, mc, dir, fetchServer, accept, progress);
                 }
-                return toPrism ? PrismExport.export(hosts, Cli.AGENT, pick, mc, dir, progress)
-                        : OfficialInstall.install(hosts, Cli.AGENT, pick, mc, dir, progress);
+                return toPrism ? PrismExport.export(hosts, Cli.USER_AGENT, pick, mc, dir, progress)
+                        : OfficialInstall.install(hosts, Cli.USER_AGENT, pick, mc, dir, progress);
             }
 
             @Override

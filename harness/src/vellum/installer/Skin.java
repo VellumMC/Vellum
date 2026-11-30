@@ -481,6 +481,15 @@ final class Skin {
             getAccessibleContext().setAccessibleName("Client or Server");
         }
 
+        @Override
+        public javax.accessibility.AccessibleContext getAccessibleContext() {
+            if (accessibleContext == null) {
+                accessibleContext = new AccessibleJComponent() {
+                };
+            }
+            return accessibleContext;
+        }
+
         void select(int index) {
             if (index != selected) {
                 selected = index;

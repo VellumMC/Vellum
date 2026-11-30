@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class Cli {
-    public static final String AGENT = "vellum-installer";
+    public static final String USER_AGENT = "vellum-installer";
     private static final Set<String> VALUE_FLAGS = Set.of("--cli", "--mc", "--dir", "--out", "--version");
     private static final Set<String> SWITCHES = Set.of("--offline", "--download-server", "--accept-eula", "--list", "--help", "--prereleases");
 
@@ -70,7 +70,7 @@ public final class Cli {
             return 0;
         }
         try {
-            Catalog catalog = Catalog.load(hosts, bundled, flags.contains("--offline"), AGENT, m -> err.println("Note: " + m));
+            Catalog catalog = Catalog.load(hosts, bundled, flags.contains("--offline"), USER_AGENT, m -> err.println("Note: " + m));
             if (flags.contains("--list")) {
                 list(catalog, out, flags.contains("--prereleases"));
                 return 0;
@@ -97,21 +97,21 @@ public final class Cli {
             switch (mode) {
                 case "client-official" -> {
                     Path dir = values.containsKey("--dir") ? Path.of(values.get("--dir")) : DefaultDirs.minecraft();
-                    report = OfficialInstall.install(hosts, AGENT, pick, mc, dir, progress);
+                    report = OfficialInstall.install(hosts, USER_AGENT, pick, mc, dir, progress);
                 }
                 case "client-prism" -> {
                     if (!values.containsKey("--out")) {
                         err.println("Error: client-prism needs --out <folder>");
                         return 2;
                     }
-                    report = PrismExport.export(hosts, AGENT, pick, mc, Path.of(values.get("--out")), progress);
+                    report = PrismExport.export(hosts, USER_AGENT, pick, mc, Path.of(values.get("--out")), progress);
                 }
                 default -> {
                     if (!values.containsKey("--dir")) {
                         err.println("Error: server needs --dir <folder>");
                         return 2;
                     }
-                    report = ServerInstall.install(hosts, AGENT, pick, mc, Path.of(values.get("--dir")), flags.contains("--download-server"),
+                    report = ServerInstall.install(hosts, USER_AGENT, pick, mc, Path.of(values.get("--dir")), flags.contains("--download-server"),
                             flags.contains("--accept-eula"), progress);
                 }
             }

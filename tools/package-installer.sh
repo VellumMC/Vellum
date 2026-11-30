@@ -2,7 +2,7 @@
 # usage: package-installer.sh <version> <minecraft version>[,<minecraft version>...]
 # Builds build/vellum-installer-<version>.jar from build/classes (only the installer classes), the jars build/vellum-client-<version>.jar and
 # build/vellum-server-<version>.jar (see package.sh) and the logo. The two jars are embedded so the installer works offline.
-# VELLUM_BUILD overrides the build folder. The Jockey One font is added from VELLUM_FONT, or from ../vellum-site/assets/fonts/ next to the
+# VELLUM_BUILD overrides the build folder. The Jockey One font is added from VELLUM_FONT, or from vellum-site/assets/fonts/ in the
 # repository when present (its OFL.txt is copied as the license); without it the installer uses the default font.
 set -eu
 P="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,7 +30,7 @@ cp "$SERVER" "$S/bundled/vellum-server.jar"
 printf 'version=%s\nminecraft=%s\n' "$V" "$MC" > "$S/bundled/info.properties"
 cp "$P/branding/vellum-128.png" "$S/logo.png"
 cp "$P/LICENSE" "$P/LICENSES/GPL-3.0.txt" "$P/NOTICE" "$S/META-INF/licenses/"
-FONT="${VELLUM_FONT:-$P/../vellum-site/assets/fonts/JockeyOne-Regular.ttf}"
+FONT="${VELLUM_FONT:-$P/vellum-site/assets/fonts/JockeyOne-Regular.ttf}"
 if [ -f "$FONT" ]; then
     mkdir -p "$S/fonts"
     cp "$FONT" "$S/fonts/JockeyOne-Regular.ttf"
