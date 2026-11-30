@@ -1,0 +1,11 @@
+/mc/
+/harness/out*/
+/testmod/out/
+/.dev/
+*.hprof
+*.jfr
+/harness/*/out/
+/build/
+/testmod/
+/run_userflags.sh
+/tools/local.env

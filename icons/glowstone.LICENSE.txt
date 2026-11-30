@@ -1,0 +1,37 @@
+NOTICE: If you wish for your logo to be removed from this collection, please open an issue at https://github.com/VellumMC/Vellum/issues
+
+Icon:        glowstone.png
+Project:     GlowstoneMC/Glowstone
+Source:      https://github.com/GlowstoneMC/Glowstone/blob/e9aeaa46330326f0d3917dce8f9bc4cdd1e434bd/etc/logo/logo.png
+Raw:         https://raw.githubusercontent.com/GlowstoneMC/Glowstone/e9aeaa46330326f0d3917dce8f9bc4cdd1e434bd/etc/logo/logo.png
+Repo:        https://github.com/GlowstoneMC/Glowstone
+License:     MIT (Expat-style permission notice; repo license file: LICENSE)
+Downloaded:  2026-11-29, unmodified
+
+This file is redistributed unmodified under the license of the repository it came from.
+The project name and logo may also be trademarks of their owners; this license text does not grant trademark rights.
+
+===== Original license text (LICENSE @ e9aeaa46330326f0d3917dce8f9bc4cdd1e434bd) =====
+
+Glowstone Copyright (C) 2015-2022 The Glowstone Project.
+Glowstone Copyright (C) 2011-2014 Tad Hardesty.
+Lightstone Copyright (C) 2010-2011 Graham Edgecombe.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+

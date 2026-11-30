@@ -1,0 +1,10 @@
+Vellum is licensed under the GNU Lesser General Public License, version 3 or (at your option) any later version.
+See LICENSE (LGPL-3.0) and COPYING (GPL-3.0, which the LGPL incorporates).
+
+Third-party material
+- ASM 9.11 (harness/lib/*.jar): BSD 3-Clause, see harness/lib/ASM-LICENSE.txt.
+- Loader icons (icons/): each file keeps its own licence, recorded in icons/<name>.LICENSE.txt. The project names and logos may be trademarks of
+  their owners. To have a logo removed, open an issue at https://github.com/VellumMC/Vellum/issues.
+- Minecraft is not part of this repository. It is never redistributed here; build tooling reads a copy you provide or fetches it from Mojang.
+- Packages named org.spongepowered.asm.*, com.llamalad7.mixinextras.* and net.fabricmc.* under harness/src use the same names as the upstream
+  APIs so existing mods link against them. They are Vellum's own implementations.
