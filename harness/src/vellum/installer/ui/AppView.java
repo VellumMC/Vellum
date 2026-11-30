@@ -169,6 +169,7 @@ public final class AppView implements Scene.Layout {
         for (Widget w : List.of(serverCaption, serverDir, browseServer, eula, eulaLink, download)) {
             w.visible = !client;
         }
+        scene.relayout();
         scene.invalidate();
     }
 

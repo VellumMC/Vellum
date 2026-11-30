@@ -382,6 +382,11 @@ public class InstallerUiTest {
         click(s, select);
         MixinTestSupport.check("select writes the folder into the field", s.modal() == null && v.clientDir.text().endsWith("beta"));
         v.tabs.select(1);
+        MixinTestSupport.check("every server row sits inside the card", v.download.y + v.download.h <= v.card.y + v.card.h
+                && v.eula.y + v.eula.h <= v.card.y + v.card.h && v.serverDir.y + v.serverDir.h <= v.card.y + v.card.h);
+        v.tabs.select(0);
+        MixinTestSupport.check("every client row sits inside the card", v.clientDir.y + v.clientDir.h <= v.card.y + v.card.h);
+        v.tabs.select(1);
         v.serverDir.setText("");
         click(s, v.browseServer);
         MixinTestSupport.check("server browse opens too", v.browser.isOpen());
