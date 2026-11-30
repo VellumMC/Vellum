@@ -33,6 +33,7 @@ public final class Cli {
                 "  --cli client-official --mc <minecraft> [--dir <game folder>] [--version <vellum>] [--offline]",
                 "  --cli client-prism --out <folder> [--mc <minecraft>] [--version <vellum>] [--offline]",
                 "  --cli server --dir <folder> [--mc <minecraft>] [--version <vellum>] [--offline] [--download-server --accept-eula]",
+                "  --render <file.png> [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown] [--scale 1|2]",
                 "Exit code 0 means success.");
     }
 
