@@ -1,3 +1,5 @@
+<p align="center"><img src="branding/vellum-256.png" alt="Vellum" width="160" height="160"></p>
+
 # Vellum
 
 A Minecraft mod loader that runs on a stock JVM. It loads Fabric and Quilt mods, weaves Mixins with its own weaver on the JDK ClassFile API,

@@ -3,6 +3,7 @@ See LICENSE (LGPL-3.0) and COPYING (GPL-3.0, which the LGPL incorporates).
 
 Third-party material
 - ASM 9.11 (harness/lib/*.jar): BSD 3-Clause, see harness/lib/ASM-LICENSE.txt.
+- The Vellum logo (branding/, icons/vellum.png) is part of this project and covered by the same licence. branding/logo.py renders it with Blender.
 - Loader icons (icons/): each file keeps its own licence, recorded in icons/<name>.LICENSE.txt. The project names and logos may be trademarks of
   their owners. To have a logo removed, open an issue at https://github.com/VellumMC/Vellum/issues.
 - Minecraft is not part of this repository. It is never redistributed here; build tooling reads a copy you provide or fetches it from Mojang.

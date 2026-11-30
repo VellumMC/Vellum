@@ -1,0 +1,1 @@
+Vellum logo (branding/vellum.png, resized). Part of this project and covered by the same licence as the rest of the repository, LGPL-3.0-or-later, see LICENSE.
