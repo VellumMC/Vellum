@@ -1,5 +1,6 @@
 package vellum.installer;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Locale;
 
@@ -20,6 +21,7 @@ public final class DefaultDirs {
         if (os.contains("mac") || os.contains("darwin")) {
             return Path.of(home, "Library", "Application Support", "minecraft");
         }
-        return Path.of(home, ".minecraft");
+        Path flatpak = Path.of(home, ".var", "app", "com.mojang.Minecraft", ".minecraft");
+        return Files.isDirectory(flatpak) ? flatpak : Path.of(home, ".minecraft");
     }
 }

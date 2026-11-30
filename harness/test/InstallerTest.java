@@ -706,6 +706,10 @@ public class InstallerTest {
 
     static void miscTests() throws Exception {
         MixinTestSupport.eq("linux dir", Path.of("/home/u/.minecraft"), DefaultDirs.minecraft("Linux", "/home/u", null));
+        Path flatHome = Files.createTempDirectory("flat");
+        MixinTestSupport.eq("linux without flatpak", flatHome.resolve(".minecraft"), DefaultDirs.minecraft("Linux", flatHome.toString(), null));
+        Files.createDirectories(flatHome.resolve(".var/app/com.mojang.Minecraft/.minecraft"));
+        MixinTestSupport.eq("linux flatpak dir", flatHome.resolve(".var/app/com.mojang.Minecraft/.minecraft"), DefaultDirs.minecraft("Linux", flatHome.toString(), null));
         MixinTestSupport.eq("mac dir", Path.of("/Users/u/Library/Application Support/minecraft"), DefaultDirs.minecraft("Mac OS X", "/Users/u", null));
         MixinTestSupport.eq("windows dir", Path.of("C:\\Users\\u\\AppData\\Roaming", ".minecraft"), DefaultDirs.minecraft("Windows 11", "C:\\Users\\u", "C:\\Users\\u\\AppData\\Roaming"));
         Class<?> win = Class.forName("vellum.installer.ui.InstallerFrame", false, InstallerTest.class.getClassLoader());
