@@ -1,12 +1,18 @@
 package vellum.installer;
 
 import java.awt.GraphicsEnvironment;
+import vellum.installer.ui.InstallerFrame;
+import vellum.installer.ui.Render;
 
 public final class InstallerMain {
     private InstallerMain() {
     }
 
     public static void main(String[] args) {
+        if (Render.wants(args)) {
+            System.exit(Render.run(args, System.out, System.err));
+            return;
+        }
         if (Cli.wants(args)) {
             System.exit(Cli.run(args, System.out, System.err));
             return;
@@ -18,6 +24,6 @@ public final class InstallerMain {
             System.exit(1);
             return;
         }
-        InstallerWindow.open();
+        InstallerFrame.open();
     }
 }

@@ -708,8 +708,8 @@ public class InstallerTest {
         MixinTestSupport.eq("linux dir", Path.of("/home/u/.minecraft"), DefaultDirs.minecraft("Linux", "/home/u", null));
         MixinTestSupport.eq("mac dir", Path.of("/Users/u/Library/Application Support/minecraft"), DefaultDirs.minecraft("Mac OS X", "/Users/u", null));
         MixinTestSupport.eq("windows dir", Path.of("C:\\Users\\u\\AppData\\Roaming", ".minecraft"), DefaultDirs.minecraft("Windows 11", "C:\\Users\\u", "C:\\Users\\u\\AppData\\Roaming"));
-        Class<?> win = Class.forName("vellum.installer.InstallerWindow", false, InstallerTest.class.getClassLoader());
-        MixinTestSupport.check("window class loads without a display", win != null);
+        Class<?> win = Class.forName("vellum.installer.ui.InstallerFrame", false, InstallerTest.class.getClassLoader());
+        MixinTestSupport.check("frame class loads without a display", win != null);
         Class<?> main = Class.forName("vellum.installer.InstallerMain", false, InstallerTest.class.getClassLoader());
         MixinTestSupport.check("main class has main", main.getMethod("main", String[].class) != null);
         MixinTestSupport.check("usage text not empty", Cli.usage().contains("--cli client-official"));
@@ -775,8 +775,8 @@ public class InstallerTest {
         MixinTestSupport.eq("light muted", "#5E5A78", Palette.hex(Palette.LIGHT.muted));
         MixinTestSupport.check("palette picks by mode", Palette.of(true) == Palette.DARK && Palette.of(false) == Palette.LIGHT);
         MixinTestSupport.eq("mix halfway", "#808080", Palette.hex(Palette.mix(new java.awt.Color(0), new java.awt.Color(0xFFFFFF), 0.5)));
-        Class<?> skin = Class.forName("vellum.installer.Skin", false, InstallerTest.class.getClassLoader());
-        MixinTestSupport.check("skin class loads without a display", skin != null);
+        Class<?> skin = Class.forName("vellum.installer.ui.Scene", false, InstallerTest.class.getClassLoader());
+        MixinTestSupport.check("scene class loads without a display", skin != null);
     }
 
     public static void main(String[] args) throws Exception {
