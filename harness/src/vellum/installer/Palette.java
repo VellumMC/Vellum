@@ -37,7 +37,7 @@ public final class Palette {
     public static final Palette DARK = new Palette(true, rgb(0x14131C), rgb(0x1D1B29), rgb(0x252236), rgb(0x2B2840), rgb(0xE9E7F5),
             rgb(0x9A96B3), rgb(0x8B6CFF), rgb(0x38B6FF), rgb(0xFFB94A), rgb(0x0F0E17), rgb(0x3DDC97), rgb(0xFF6B7A));
     public static final Palette LIGHT = new Palette(false, rgb(0xF6F5FB), rgb(0xFFFFFF), rgb(0xEFEDF8), rgb(0xDAD6EC), rgb(0x1B1830),
-            rgb(0x5E5A78), rgb(0x8B6CFF), rgb(0x38B6FF), rgb(0xFFB94A), rgb(0x0F0E17), rgb(0x1B8F5A), rgb(0xC62F45));
+            rgb(0x5E5A78), rgb(0x6D4BE3), rgb(0x1B86D9), rgb(0xB35F00), rgb(0xFFFFFF), rgb(0x1B8F5A), rgb(0xC62F45));
 
     static Color rgb(int v) {
         return new Color(v);

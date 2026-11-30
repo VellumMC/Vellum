@@ -769,7 +769,11 @@ public class InstallerTest {
         MixinTestSupport.eq("dark text", "#E9E7F5", Palette.hex(Palette.DARK.text));
         MixinTestSupport.eq("dark muted", "#9A96B3", Palette.hex(Palette.DARK.muted));
         MixinTestSupport.eq("violet", "#8B6CFF", Palette.hex(Palette.DARK.violet));
-        MixinTestSupport.eq("blue", "#38B6FF", Palette.hex(Palette.LIGHT.blue));
+        MixinTestSupport.eq("blue", "#38B6FF", Palette.hex(Palette.DARK.blue));
+        MixinTestSupport.eq("light violet", "#6D4BE3", Palette.hex(Palette.LIGHT.violet));
+        MixinTestSupport.eq("light blue", "#1B86D9", Palette.hex(Palette.LIGHT.blue));
+        MixinTestSupport.eq("light gold", "#B35F00", Palette.hex(Palette.LIGHT.gold));
+        MixinTestSupport.eq("light on accent", "#FFFFFF", Palette.hex(Palette.LIGHT.onAccent));
         MixinTestSupport.eq("gold", "#FFB94A", Palette.hex(Palette.DARK.gold));
         MixinTestSupport.eq("on accent", "#0F0E17", Palette.hex(Palette.DARK.onAccent));
         MixinTestSupport.eq("light background", "#F6F5FB", Palette.hex(Palette.LIGHT.background));
