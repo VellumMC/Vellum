@@ -78,18 +78,22 @@ jobs:
           path: prism-tools
 
       # PAGES_TOKEN is a fine-grained token with contents write on VellumMC/vellummc.github.io only; without it this step does nothing.
-      - name: Publish the Prism metadata
+      - name: Publish the metadata
         env:
           PAGES_TOKEN: ${{ secrets.PAGES_TOKEN }}
           VERSION: ${{ needs.tags.outputs.version }}
         run: |
           if [ -z "$PAGES_TOKEN" ]; then
-            echo "::notice::PAGES_TOKEN is not set, the Prism metadata was not published"
+            echo "::notice::PAGES_TOKEN is not set, the metadata was not published"
             exit 0
           fi
           git clone --depth 1 "https://x-access-token:${PAGES_TOKEN}@github.com/VellumMC/vellummc.github.io.git" pages
           python3 prism-tools/tools/gen-meta.py --version "$VERSION" --mc 26.3 --jar "build/vellum-client-$VERSION.jar" \
             --url "https://github.com/${{ github.repository }}/releases/download/$VERSION/vellum-client-$VERSION.jar" --out pages/meta
+          python3 tools/installer_meta.py --version "$VERSION" --mc 26.3 \
+            --client-jar "build/vellum-client-$VERSION.jar" --client-url "https://github.com/${{ github.repository }}/releases/download/$VERSION/vellum-client-$VERSION.jar" \
+            --server-jar "build/vellum-server-$VERSION.jar" --server-url "https://github.com/${{ github.repository }}/releases/download/$VERSION/vellum-server-$VERSION.jar" \
+            --prism "net.vellum/$VERSION.json" --out pages/meta
           touch pages/.nojekyll
           cd pages
           git config user.name "github-actions[bot]"

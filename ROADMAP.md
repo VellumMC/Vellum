@@ -108,4 +108,5 @@ Stock JVM, own loader, runs Fabric/Quilt jars, hot reload.
 - [ ] Vellum settings screen (auto-install options, packs, per-pack remove)
 - [x] Licence (LGPL-3.0-or-later), notices, README, `build.sh`, GitHub Actions build, loader icons
 - [ ] Docs
+- [x] Installer metadata: `meta/v1/versions.json` (client and server jars with checksums, Minecraft versions, Prism component path), written by the release workflow into the site repo
 - [ ] Verify `tools/fetch_minecraft.py`

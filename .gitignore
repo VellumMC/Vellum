@@ -10,3 +10,4 @@
 /run_userflags.sh
 /tools/local.env
 /vellum-site/
+__pycache__/
