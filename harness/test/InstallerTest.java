@@ -25,11 +25,13 @@ import vellum.installer.Hosts;
 import vellum.installer.JarSource;
 import vellum.installer.Meta;
 import vellum.installer.OfficialInstall;
+import vellum.installer.Palette;
 import vellum.installer.Pick;
 import vellum.installer.PrismExport;
 import vellum.installer.Progress;
 import vellum.installer.Report;
 import vellum.installer.ServerInstall;
+import vellum.installer.ThemeDetect;
 
 public class InstallerTest {
     static HttpServer server;
@@ -713,6 +715,70 @@ public class InstallerTest {
         MixinTestSupport.check("usage text not empty", Cli.usage().contains("--cli client-official"));
     }
 
+    static ThemeDetect.Runner fake(String out) {
+        return c -> out;
+    }
+
+    static void themeTests() throws Exception {
+        MixinTestSupport.check("mac dark", ThemeDetect.parseMac("Dark\n"));
+        MixinTestSupport.check("mac light when the key is absent", !ThemeDetect.parseMac(null));
+        String reg = "\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize\n    AppsUseLightTheme    REG_DWORD    0x";
+        MixinTestSupport.eq("windows dark", Boolean.TRUE, ThemeDetect.parseWindows(reg + "0\n"));
+        MixinTestSupport.eq("windows light", Boolean.FALSE, ThemeDetect.parseWindows(reg + "1\n"));
+        MixinTestSupport.check("windows garbage unknown", ThemeDetect.parseWindows("nothing") == null && ThemeDetect.parseWindows(null) == null);
+        MixinTestSupport.eq("gnome dark", Boolean.TRUE, ThemeDetect.parseGnome("'prefer-dark'\n"));
+        MixinTestSupport.eq("gnome light", Boolean.FALSE, ThemeDetect.parseGnome("'prefer-light'\n"));
+        MixinTestSupport.check("gnome default unknown", ThemeDetect.parseGnome("'default'\n") == null && ThemeDetect.parseGnome(null) == null);
+        MixinTestSupport.eq("kde dark", Boolean.TRUE, ThemeDetect.parseKde("BreezeDark\n"));
+        MixinTestSupport.eq("kde light", Boolean.FALSE, ThemeDetect.parseKde("BreezeLight\n"));
+        MixinTestSupport.check("kde empty unknown", ThemeDetect.parseKde("  \n") == null && ThemeDetect.parseKde(null) == null);
+
+        List<List<String>> seen = new ArrayList<>();
+        ThemeDetect.Runner rec = c -> {
+            seen.add(List.of(c));
+            return null;
+        };
+        ThemeDetect.detect("Mac OS X", rec);
+        ThemeDetect.detect("Windows 11", rec);
+        ThemeDetect.detect("Linux", rec);
+        MixinTestSupport.eq("commands used", List.of(List.of("defaults", "read", "-g", "AppleInterfaceStyle"),
+                List.of("reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme"),
+                List.of("gsettings", "get", "org.gnome.desktop.interface", "color-scheme"),
+                List.of("kreadconfig6", "--group", "General", "--key", "ColorScheme")), seen);
+        ThemeDetect.Runner kdeOnly = c -> c[0].equals("kreadconfig6") ? "BreezeLight" : "'default'";
+        MixinTestSupport.eq("linux falls through to kde", Boolean.FALSE, ThemeDetect.detect("Linux", kdeOnly));
+        MixinTestSupport.eq("linux gnome wins", Boolean.TRUE, ThemeDetect.detect("Linux", fake("'prefer-dark'")));
+        MixinTestSupport.check("auto falls back to dark", ThemeDetect.dark("auto", "Linux", fake(null)));
+        MixinTestSupport.check("auto follows a light system", !ThemeDetect.dark("auto", "Linux", fake("'prefer-light'")));
+        MixinTestSupport.check("explicit dark ignores the system", ThemeDetect.dark("dark", "Linux", fake("'prefer-light'")));
+        MixinTestSupport.check("explicit light ignores the system", !ThemeDetect.dark("LIGHT", "Linux", fake("'prefer-dark'")));
+        MixinTestSupport.check("unknown mode behaves like auto", !ThemeDetect.dark("weird", "Linux", fake("'prefer-light'")));
+        String prev = System.getProperty("vellum.theme");
+        System.clearProperty("vellum.theme");
+        MixinTestSupport.eq("default mode", "auto", ThemeDetect.mode());
+        System.setProperty("vellum.theme", "light");
+        MixinTestSupport.eq("mode from property", "light", ThemeDetect.mode());
+        restore("vellum.theme", prev);
+        MixinTestSupport.eq("dark background", "#14131C", Palette.hex(Palette.DARK.background));
+        MixinTestSupport.eq("dark panel", "#1D1B29", Palette.hex(Palette.DARK.panel));
+        MixinTestSupport.eq("dark line", "#2B2840", Palette.hex(Palette.DARK.line));
+        MixinTestSupport.eq("dark text", "#E9E7F5", Palette.hex(Palette.DARK.text));
+        MixinTestSupport.eq("dark muted", "#9A96B3", Palette.hex(Palette.DARK.muted));
+        MixinTestSupport.eq("violet", "#8B6CFF", Palette.hex(Palette.DARK.violet));
+        MixinTestSupport.eq("blue", "#38B6FF", Palette.hex(Palette.LIGHT.blue));
+        MixinTestSupport.eq("gold", "#FFB94A", Palette.hex(Palette.DARK.gold));
+        MixinTestSupport.eq("on accent", "#0F0E17", Palette.hex(Palette.DARK.onAccent));
+        MixinTestSupport.eq("light background", "#F6F5FB", Palette.hex(Palette.LIGHT.background));
+        MixinTestSupport.eq("light panel", "#FFFFFF", Palette.hex(Palette.LIGHT.panel));
+        MixinTestSupport.eq("light line", "#DAD6EC", Palette.hex(Palette.LIGHT.line));
+        MixinTestSupport.eq("light text", "#1B1830", Palette.hex(Palette.LIGHT.text));
+        MixinTestSupport.eq("light muted", "#5E5A78", Palette.hex(Palette.LIGHT.muted));
+        MixinTestSupport.check("palette picks by mode", Palette.of(true) == Palette.DARK && Palette.of(false) == Palette.LIGHT);
+        MixinTestSupport.eq("mix halfway", "#808080", Palette.hex(Palette.mix(new java.awt.Color(0), new java.awt.Color(0xFFFFFF), 0.5)));
+        Class<?> skin = Class.forName("vellum.installer.Skin", false, InstallerTest.class.getClassLoader());
+        MixinTestSupport.check("skin class loads without a display", skin != null);
+    }
+
     public static void main(String[] args) throws Exception {
         tmp = Files.createTempDirectory("installer-test");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -760,6 +826,10 @@ public class InstallerTest {
             });
             MixinTestSupport.run("cli", () -> {
                 cliTests();
+                return null;
+            });
+            MixinTestSupport.run("theme", () -> {
+                themeTests();
                 return null;
             });
             MixinTestSupport.run("misc", () -> {
