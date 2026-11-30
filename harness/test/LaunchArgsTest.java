@@ -37,7 +37,7 @@ public class LaunchArgsTest {
     }
 
     public static void main(String[] a) throws Exception {
-        Path t = Files.createTempDirectory(Path.of(".dev").toAbsolutePath(), "launch");
+        Path t = Files.createTempDirectory("launch");
         String sep = java.io.File.pathSeparator;
         Path game = zip(t.resolve("versions/26.3/26.3.jar"), "net/minecraft/client/main/Main.class", "x");
         Path lib1 = zip(t.resolve("libraries/a/a.jar"), "a.txt", "a");
