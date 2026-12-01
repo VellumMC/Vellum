@@ -17,6 +17,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import vellum.auto.ModList;
 import vellum.auto.Packs;
 import vellum.auto.ReloadRequest;
+import vellum.auto.Slide;
 
 /** The tab on the right edge of the title screen, which opens into a folder of Vellum's menus. */
 public final class VellumFolder extends AbstractWidget {
@@ -40,8 +41,10 @@ public final class VellumFolder extends AbstractWidget {
     final int top;
     final List<Row> rows = new ArrayList<>();
     final List<AbstractWidget> hidden = new ArrayList<>();
+    final Slide slide = new Slide(180);
     boolean open;
-    int chosen;
+    // The lit row stays lit after the mouse leaves it, until another one is pointed at.
+    int chosen = -1;
 
     VellumFolder(Screen screen) {
         super(0, 0, TAB_W, TAB_H, Component.literal("Vellum"));
@@ -69,7 +72,8 @@ public final class VellumFolder extends AbstractWidget {
     // In a narrow window the folder covers menu buttons, which would otherwise still take the clicks.
     void toggle() {
         open = !open;
-        chosen = 0;
+        chosen = open && Minecraft.getInstance().getLastInputType().isKeyboard() ? 0 : -1;
+        slide.start(System.nanoTime());
         layout();
         for (AbstractWidget w : hidden) {
             w.visible = true;
@@ -120,7 +124,7 @@ public final class VellumFolder extends AbstractWidget {
             return false;
         }
         if (event.isConfirmation() || event.isSelection()) {
-            if (open) {
+            if (open && chosen >= 0) {
                 rows.get(chosen).action().run();
             } else {
                 toggle();
@@ -128,7 +132,8 @@ public final class VellumFolder extends AbstractWidget {
         } else if (open && event.isEscape()) {
             toggle();
         } else if (open && (event.isUp() || event.isDown())) {
-            chosen = Math.floorMod(chosen + (event.isUp() ? -1 : 1), rows.size());
+            int from = chosen < 0 && event.isUp() ? 0 : chosen;
+            chosen = Math.floorMod(from + (event.isUp() ? -1 : 1), rows.size());
         } else {
             return false;
         }
@@ -137,14 +142,27 @@ public final class VellumFolder extends AbstractWidget {
 
     @Override
     protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        double out = slide.step(open, System.nanoTime());
         IconStore.Icon logo = IconStore.logo();
-        if (!open) {
-            shape(g, getX(), getY(), screen.width, getY() + TAB_H, isHoveredOrFocused() ? 0xF22E2452 : BODY);
+        if (!open && out == 0) {
+            shape(g, getX(), getY(), screen.width, getY() + TAB_H, isHovered() || isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard() ? 0xF22E2452 : BODY);
             IconStore.draw(g, logo, getX() + 3, getY() + 12, 16);
             return;
         }
+        if (open) {
+            int over = rowAt(mouseX, mouseY);
+            if (over >= 0) {
+                chosen = over;
+            }
+        }
+        g.pose().pushMatrix();
+        g.pose().translate((float) ((1 - out) * (PANEL_W - TAB_W)), 0);
+        panel(g, screen.width - PANEL_W, logo);
+        g.pose().popMatrix();
+    }
+
+    void panel(GuiGraphicsExtractor g, int x, IconStore.Icon logo) {
         Font font = Minecraft.getInstance().font;
-        int x = getX();
         g.fill(x, top - HEAD_H + 2, x + HEAD_W, top, BODY);
         g.fill(x + 2, top - HEAD_H, x + HEAD_W - 2, top - HEAD_H + 2, BODY);
         g.fill(x, top, screen.width, top + PANEL_H, BODY);
@@ -156,10 +174,9 @@ public final class VellumFolder extends AbstractWidget {
         g.fill(x + HEAD_W - 1, top, screen.width, top + 1, EDGE);
         g.fill(x, top + PANEL_H - 1, screen.width, top + PANEL_H, EDGE);
         IconStore.draw(g, logo, x + (HEAD_W - 16) / 2, top - HEAD_H + 3, 16);
-        int over = rowAt(mouseX, mouseY);
         for (int i = 0; i < rows.size(); i++) {
             int ry = rowY(i);
-            boolean lit = over == i || over < 0 && isFocused() && chosen == i;
+            boolean lit = chosen == i;
             g.fill(x + 6, ry, screen.width - 6, ry + 20, 0xFF000000);
             g.fill(x + 7, ry + 1, screen.width - 7, ry + 19, lit ? ROW_HOVER : ROW);
             g.text(font, rows.get(i).label(), x + 12, ry + 6, 0xFFFFFFFF);
@@ -186,6 +203,6 @@ public final class VellumFolder extends AbstractWidget {
 
     @Override
     protected void updateWidgetNarration(NarrationElementOutput out) {
-        out.add(NarratedElementType.TITLE, open ? Component.literal("Vellum, " + rows.get(chosen).label()) : getMessage());
+        out.add(NarratedElementType.TITLE, open && chosen >= 0 ? Component.literal("Vellum, " + rows.get(chosen).label()) : getMessage());
     }
 }
