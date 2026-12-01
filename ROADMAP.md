@@ -46,7 +46,11 @@ Stock JVM, own loader, runs Fabric/Quilt jars, hot reload.
 - [x] Whole pack: old generation freed (3 generations in a world, 8.9k classes flat after teardown)
 - [ ] Per-mod compatibility class for stubborn threads (today: generic fixes, FsWatcher watch service close, timers stopped)
 - [x] Whole pack in a world: title screen, then world join, in-world in 17 s (53.9k classes, 507 MB)
-- [ ] More real mods (sodium, iris, modmenu, fabric-api); nested jars; language adapters
+- [x] Real mods: sodium, lithium, iris, fabric-api, xaero, controlling and about 130 more load from a user pack
+- [ ] Essential: needs the Fabric Loader implementation classes (`net.fabricmc.loader.impl`), also AutoModpack
+- [ ] Java agents (spark, Essential) across reload generations
+- [ ] Euphoria Patches mixins report 0 injections
+- [ ] Old generation not freed under Prism (loader_freed false after 60 GC rounds)
 - [ ] Fabric API on top
 - [x] Mixin weaver: `@Inject` (all points, cancel, locals, ctor, clinit), `@Redirect`, `@ModifyArg(s)`, `@ModifyVariable`, `@ModifyConstant`
 - [x] Mixin merge: `@Shadow`, `@Overwrite`, `@Unique`, `@Intrinsic`, `@Mutable`, `@Accessor`, `@Invoker`, interface and soft-interface mixins
@@ -54,6 +58,7 @@ Stock JVM, own loader, runs Fabric/Quilt jars, hot reload.
 - [x] Mixin config: priority, `required`, `defaultRequire`, config plugin (no `preApply`/`postApply`)
 - [x] MixinExtras: `@Local` (and Ref types), `@Share`, `@Cancellable`, `@Expression`/`@Definition`, wrap chains
 - [x] Mixin: `require`/`expect`/`allow` counting for all kinds, Redirect conflict rule
+- [x] Mixin: `@ModifyReceiver`, injections kept out of loops, argument names found after another mod's head injection, reasons in required-injection errors
 - [ ] Mixin: sugar on inner chained `@WrapOperation` handlers and on `@WrapMethod`
 - [x] Mixin: config plugin `preApply`/`postApply` through ASM 9.11 (`harness/lib`), Mixin service stand-in
 - [x] Mixin: `@Redirect` array get/set/length, accessor matching an existing target method
@@ -61,8 +66,8 @@ Stock JVM, own loader, runs Fabric/Quilt jars, hot reload.
 - [ ] Mixin: run a real mod's mixins (real Mixin annotation jar)
 - [x] Mixin: live handler changes (re-weave targets of a changed mixin, swap through the Linker; refused when structure, targets or member widening change)
 - [ ] Mixin: re-weave only classes whose mixin set changed (toggle without rebooting everything)
-- [ ] Nested jars, access wideners
-- [ ] Quilt jars
+- [x] Nested jars, access wideners (member directives also open the class)
+- [ ] Quilt jars (`quilt.mod.json`, `org.quiltmc.loader.api` subset)
 - [ ] Vellum core hook surface: loader-owned events fired from vanilla hook points (registries, ticks, blocks, entities, rendering, input, commands, networking)
 - [ ] NeoForge adapter on the core: `neoforge.mods.toml`, mod event bus and lifecycle, `net.neoforged` API subset
 - [ ] NeoForge registries (`DeferredRegister`), config, networking payloads, per-generation teardown
@@ -91,8 +96,11 @@ Stock JVM, own loader, runs Fabric/Quilt jars, hot reload.
 
 ## 5. Product
 - [x] Launcher entry (`vellum.launch.ClientMain`, `ServerMain`): runs on top of the player's own Minecraft from the classpath (checked: release-style server jar, client jar with a Prism-like classpath)
-- [ ] Release workflow: `vellum-client` and `vellum-server` jars plus a Prism component JSON (written, never run on GitHub; needs a Prism import test)
-- [ ] GUI installer jar (Swing, client and server tabs): official launcher profile, patched Prism build, server folder setup with an optional Mojang download after the EULA is accepted
+- [x] Release workflow: `vellum-client` and `vellum-server` jars plus a Prism component JSON (green on GitHub)
+- [x] GUI installer jar (Swing, client and server tabs): official launcher profile, patched Prism, server folder setup, taskbar entry
+- [x] Prism: Install Loader page and a Fabric-typed loader entry injected into Prism 11.1.1 on Linux (LiteLoader, Fabric and Vellum side by side); Windows still replaces LiteLoader
+- [x] Test versions published as Prism components on the site (`0.0.N-test`), Prism meta cache cleared at launch
+- [ ] Prism injection for Windows and newer Prism releases
 - [x] Prism patch in its own repo `vellum-prism` (GPL-3, patches against Prism 11.1.1, `gen-meta.py`, `build.sh`; apply-checked only, never built or run)
 - [x] Release workflow publishes the Prism metadata into VellumMC/vellummc.github.io (`meta/`, needs a `PAGES_TOKEN` secret, never run)
 - [ ] CI for the Prism patch: check it still applies to the newest Prism release
@@ -101,11 +109,21 @@ Stock JVM, own loader, runs Fabric/Quilt jars, hot reload.
 - [x] Configurable server-requested mod install (off by default; login query, HTTP file server, hash chain, per-server profile, reload and rejoin): a server can ask clients to install mods before they connect (client asks first, then fetch, verify, reload, connect); options configurable by the server owner and the player
 - [x] Packs shared by id (`.vellum/packs/<id>`), "switch" answer when a pack is installed but not active
 - [x] Status ping extension (`vellum` field: loader, pack, mods), server list line with pack and loader icons, vanilla/fabric guess for other servers
-- [x] Vellum button on the title screen (stub screen lists installed packs)
+- [x] Title-screen folder menu (Mods, Modpacks, Settings, Reload mods) with slide animation and a tab bar on every Vellum screen
+- [x] Window title and taskbar icon, server list badge and brand learning for non-Vellum servers
 - [x] Modpacks core: `.mrpack` parse and validate, Modrinth API client, hash-checked installer into `.vellum/packs` (fake-server tests only, never run against the real API)
-- [ ] Modpack manager in the Vellum menu: list, download, load and play a pack (the pack names its loader and Minecraft version)
+- [x] Modpacks screen: list, new pack, edit mods, import `.mrpack` and Prism or CurseForge `.zip`, use, delete (CurseForge-only mods are listed, not downloaded)
+- [x] Mods screen: icon tiles, filters, search, libraries hidden (Libraries chip), Settings button for mods with a config screen
+- [x] Find mods: Modrinth browse by sort and type, search, installed detection, install with required mods, View page
+- [x] Ask to reload after installing a mod (setting to never ask)
+- [x] Servers send a `.mrpack` or `.zip` instead of single mods; consent warns to trust the host
+- [x] A failed reload goes back to the last working mods and shows the crash reason (not run live yet)
+- [ ] Revert for the first launch
+- [ ] Window listing mod conflicts found at startup
+- [ ] CurseForge downloads (needs a key)
 - [ ] Leaving a pack server: unload its pack at the next connect to a server without one
-- [ ] Vellum settings screen (auto-install options, packs, per-pack remove)
+- [x] Vellum settings screen: server modpack downloads, consent, reload question
+- [ ] Settings: more options as they appear
 - [x] Licence (LGPL-3.0-or-later), notices, README, `build.sh`, GitHub Actions build, loader icons
 - [ ] Docs
 - [x] Installer metadata: `meta/v1/versions.json` (client and server jars with checksums, Minecraft versions, Prism component path), written by the release workflow into the site repo
