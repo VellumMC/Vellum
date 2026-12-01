@@ -87,7 +87,6 @@ final class WrapOperationKind implements InjectionKind {
             }
             plans.put(idx, sitePlans);
             extras.put(idx, siteExtras);
-            // A wrapped redirect: the operation keeps the redirect's sugar to itself, the wrapper sees only the call's arguments.
             List<ClassDesc> kept = List.of();
             if (OperationSupport.viaThis(info, target.owner()) && info.element() instanceof InvokeInstruction call) {
                 kept = redirectSugar(ctx, call);

@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.Locale;
 
-// Linux desktops take a taskbar icon from the entry named after the window's app ID, and otherwise show the launcher's.
+/** Linux desktops pick the taskbar icon from the entry named after the window's app ID. */
 public final class GameEntry {
     public static final String ID = "net.vellum.game";
 

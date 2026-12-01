@@ -293,6 +293,7 @@ final class MixinWeaver {
         return true;
     }
 
+    /** A wildcard skips compiler bridge methods, whose argument types are erased. */
     static boolean selects(MixinSpec.Handler h, MethodModel m, ClassModel owner) {
         for (String sel : h.selectors()) {
             Selector s = parseSelector(sel);
@@ -300,7 +301,6 @@ final class MixinWeaver {
                 continue;
             }
             if (s.matchAll()) {
-                // A wildcard means the methods written in the source, not the compiler's bridge with erased argument types.
                 if (!returnKindFits(h, m) || m.flags().has(java.lang.reflect.AccessFlag.BRIDGE)) {
                     continue;
                 }

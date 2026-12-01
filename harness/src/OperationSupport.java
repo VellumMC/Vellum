@@ -290,7 +290,7 @@ final class OperationSupport {
                 && inv.name().stringValue().startsWith("vellum$");
     }
 
-    // "captured" are values the site passes on top of the operation's own arguments, such as a redirect handler's sugar.
+    /** captured: values the site passes besides the operation's arguments, such as a redirect's sugar. */
     static void defineSiteMethod(ClassBuilder cb, String name, Info info, ClassDesc self, List<ClassDesc> captured) {
         MethodTypeDesc type = implType(captured);
         boolean viaThis = viaThis(info, self);

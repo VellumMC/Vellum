@@ -291,6 +291,7 @@ final class InjectionPoints {
             return Math.max(0, Math.min(ins.length - 1, k));
         }
 
+        /** Trailing points insert before the next loop label, so code added there does not run on every pass. */
         int position(int k, MixinSpec.At at) {
             int idx = switch (at.shift()) {
                 case "BEFORE" -> k - 1;
@@ -306,7 +307,6 @@ final class InjectionPoints {
             if (idx < 0 || idx >= ins.length) {
                 throw ctx.error(h, "shift of " + describe(at) + " leaves the method body");
             }
-            // These points follow an instruction. A loop may begin right there, and code added past its label would run on every pass.
             if (at.shift().equals("NONE") && TRAILING.contains(at.value())) {
                 return idx == 0 ? start : ins[idx - 1] + 1;
             }
@@ -498,7 +498,6 @@ final class InjectionPoints {
                 switch (at.value()) {
                     case "INVOKE" -> out.add(new int[]{k, k});
                     case "INVOKE_ASSIGN" -> {
-                        // After a store to a local if one follows, otherwise right after the call, with its result still on the stack.
                         if (!inv.typeSymbol().returnType().descriptorString().equals("V") && k + 1 < ins.length) {
                             int after = insn(k + 1) instanceof StoreInstruction && k + 2 < ins.length ? k + 2 : k + 1;
                             out.add(new int[]{k, after});

@@ -49,7 +49,7 @@ final class UiHooks {
         };
     }
 
-    // The desktop picks a taskbar icon by app ID, and Mojang's ID matches the official launcher's entry instead of the window icon.
+    /** The desktop picks a taskbar icon by app ID, and Mojang's ID matches the official launcher's entry. */
     static byte[] appId(ClassLoader loader, byte[] bytes) {
         ClassFile cf = classFile(loader);
         return cf.transformClass(cf.parse(bytes), ClassTransform.transformingMethodBodies((cb, ce) -> {

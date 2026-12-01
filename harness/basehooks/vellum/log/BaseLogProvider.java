@@ -8,7 +8,7 @@ import org.slf4j.helpers.NOPMDCAdapter;
 import org.slf4j.spi.MDCAdapter;
 import org.slf4j.spi.SLF4JServiceProvider;
 
-// Libraries kept across reloads cannot use the game's Log4j, so their warnings and errors go to standard error.
+/** Logs warnings and errors of libraries kept across reloads, which cannot use the game's Log4j. */
 public final class BaseLogProvider implements SLF4JServiceProvider {
     private final ILoggerFactory loggers = new Factory();
     private final IMarkerFactory markers = new BasicMarkerFactory();

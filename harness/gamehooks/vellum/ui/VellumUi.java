@@ -23,7 +23,7 @@ public final class VellumUi {
         return new VellumFolder(parent);
     }
 
-    // Drawn in the margin left of the row, right-aligned against the server icon, so rows keep their normal height.
+    /** Draws in the margin left of the row, so rows keep their normal height. */
     public static void entryLine(ServerSelectionList.OnlineServerEntry entry, GuiGraphicsExtractor g) {
         ServerData sd = entry.getServerData();
         if (sd.state() != ServerData.State.SUCCESSFUL && sd.state() != ServerData.State.INCOMPATIBLE) {

@@ -439,7 +439,6 @@ public class ClientLoop {
             shutDownCaptured(group);
             BootLoop.runHooks();
             if (ended) {
-                // Nothing has to be unloaded when the player quits, so leave at once with the game's own exit code.
                 ERR.println("finished");
                 System.exit(BootLoop.exitCode == Integer.MIN_VALUE ? 0 : BootLoop.exitCode);
             }

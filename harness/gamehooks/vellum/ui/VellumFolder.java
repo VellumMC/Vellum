@@ -43,7 +43,6 @@ public final class VellumFolder extends AbstractWidget {
     final List<AbstractWidget> hidden = new ArrayList<>();
     final Slide slide = new Slide(180);
     boolean open;
-    // The lit row stays lit after the mouse leaves it, until another one is pointed at.
     int chosen = -1;
 
     VellumFolder(Screen screen) {
@@ -76,7 +75,7 @@ public final class VellumFolder extends AbstractWidget {
         }
     }
 
-    // In a narrow window the folder covers menu buttons, which would otherwise still take the clicks.
+    /** Opens or closes the folder, disabling the menu buttons it covers in a narrow window. */
     void toggle() {
         open = !open;
         chosen = open && Minecraft.getInstance().getLastInputType().isKeyboard() ? 0 : -1;

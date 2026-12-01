@@ -47,7 +47,7 @@ final class ModLoader {
             return modId;
         }
 
-        // Mods that fetch part of themselves at start-up add it to their class path, finding this method by reflection.
+        /** Found by reflection by mods that add part of themselves to their class path at start-up. */
         @Override
         public void addURL(URL url) {
             super.addURL(url);
@@ -122,7 +122,6 @@ final class ModLoader {
                 }
                 URL from = overridden ? getURLs()[0] : jarOf(findResource(name.replace('.', '/') + ".class"));
                 definePackageOf(name, from);
-                // Never signed: a package cannot mix signed classes with the ones rewritten here.
                 var src = new java.security.CodeSource(from, (java.security.cert.Certificate[]) null);
                 return defineClass(name, b, 0, b.length, new java.security.ProtectionDomain(src, null, this, null));
             } catch (java.io.IOException e) {
@@ -408,7 +407,7 @@ final class ModLoader {
         return sb.toString();
     }
 
-    // Fabric Loader ships MixinExtras, so mods depend on it as a mod; Vellum has its own under the same package.
+    /** Built in because Fabric Loader ships MixinExtras and mods depend on it. */
     static final String MIXIN_EXTRAS_VERSION = "0.5.5";
 
     static List<vellum.deps.ModNode> builtins() {
@@ -418,7 +417,7 @@ final class ModLoader {
                 vellum.deps.ModNode.builtin("mixinextras", MIXIN_EXTRAS_VERSION).lenient());
     }
 
-    // Vellum has its own mod list and provides Mod Menu's API, so mods that ask for it are still satisfied.
+    /** Built in, since Vellum has its own mod list and provides Mod Menu's API. */
     static final String MOD_MENU = "modmenu";
 
     /** Returns why the mods a reload would load cannot be loaded, or null if they can. Nothing in use is touched. */
@@ -668,8 +667,7 @@ final class ModLoader {
         }
     }
 
-    // Client entrypoints run once the user is known, and just before the thread lookup where Fabric API locks the registries
-    // and before the options are read.
+    /** Runs client entrypoints once the user is known, before Fabric API locks registries and options are read. */
     static byte[] hookClientInit(byte[] bytes) {
         java.lang.classfile.ClassFile cf = java.lang.classfile.ClassFile.of();
         return cf.transformClass(cf.parse(bytes), java.lang.classfile.ClassTransform.transformingMethodBodies(

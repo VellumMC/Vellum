@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 # usage: package-installer.sh <version> <minecraft version>[,<minecraft version>...]
-# Builds build/vellum-installer-<version>.jar from build/classes (only the installer classes), the jars build/vellum-client-<version>.jar and
-# build/vellum-server-<version>.jar (see package.sh) and the logo. The two jars are embedded so the installer works offline.
-# VELLUM_BUILD overrides the build folder. The Jockey One font is added from VELLUM_FONT, or from vellum-site/assets/fonts/ in the
-# repository when present (its OFL.txt is copied as the license); without it the installer uses the default font.
+# Embeds the client and server jars built by package.sh. VELLUM_BUILD and VELLUM_FONT override the defaults.
 set -eu
 P="$(cd "$(dirname "$0")/.." && pwd)"
 . "$P/tools/env.sh"

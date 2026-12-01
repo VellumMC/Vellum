@@ -293,7 +293,6 @@ public final class PrismPatcher {
     }
 
     private static byte[] build(byte[] original, List<String> lines, List<Object> applied) throws IOException {
-        // A Linux program gets Vellum added beside LiteLoader; elsewhere Vellum still takes LiteLoader's place.
         boolean elf = ElfFile.isElf(original);
         byte[] out = original.clone();
         for (PrismPatchSet.Target t : PrismPatchSet.standard()) {

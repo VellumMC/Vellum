@@ -13,7 +13,7 @@ public record ServerLabel(String loader, String name, String version) {
             Pattern.CASE_INSENSITIVE);
     static final int MAX_NAME = 32;
 
-    // The brand a server sent on an earlier join says more than the free text in its status reply.
+    /** A brand learned on an earlier join beats the free text in the status reply. */
     public static ServerLabel of(String versionName, String brand) {
         String v = clean(versionName);
         String b = clean(brand);

@@ -120,12 +120,12 @@ public final class AppImageFlow {
         return "'" + s.replace("'", "'\\''") + "'";
     }
 
+    /** Drops the cached meta, which Prism cannot read under this uid and would then skip on "not modified". */
     public static String launcherScript(Path appRun, Path dataDir) {
         StringBuilder sb = new StringBuilder("#!/bin/sh\n");
         if (dataDir == null) {
             sb.append("exec ").append(sh(appRun.toString())).append(" \"$@\"\n");
         } else {
-            // Prism never reads a cached copy under this uid, and a "not modified" reply then leaves it with nothing to load.
             String host = PrismPatchSet.SITE_UID.substring(2, PrismPatchSet.SITE_UID.indexOf('/', 2));
             sb.append("rm -rf -- ").append(sh(dataDir.resolve("meta").resolve(host).toString())).append('\n');
             sb.append("case \" $* \" in\n  *\" -d \"*|*\" --dir \"*|*\" --dir=\"*) exec ").append(sh(appRun.toString())).append(" \"$@\" ;;\nesac\n");

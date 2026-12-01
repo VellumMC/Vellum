@@ -244,7 +244,6 @@ final class MixinSpec {
             for (Annotation a : annotations(m)) {
                 String descriptor = a.className().stringValue();
                 if (!INJECTORS.contains(descriptor)) {
-                    // Anything else that names a target method is an injector from a newer library or the mod itself.
                     if (element(a, "method") != null && !descriptor.startsWith(EXPRESSIONS)) {
                         System.err.println("  mixin: [" + modId + "] " + info.simpleName() + "#" + m.methodName().stringValue() + " uses "
                                 + descriptor.substring(1, descriptor.length() - 1).replace('/', '.')

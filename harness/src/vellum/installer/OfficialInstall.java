@@ -14,7 +14,7 @@ import java.util.Map;
 
 public final class OfficialInstall {
     public static final String PROFILE_NAME = "Vellum";
-    // Unloading the old game on a mod reload reflects into these packages.
+    /** The opened packages are reflected into when a mod reload unloads the old game. */
     public static final List<String> JVM_ARGS = List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED",
             "--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED",
             "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED");

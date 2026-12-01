@@ -63,7 +63,6 @@ final class AccessWidener {
                 case "field", "method" -> {
                     if (p.length >= 5) {
                         members.computeIfAbsent(p[2], k -> new ArrayList<>()).add(new Member(p[1].equals("field"), p[3], p[4], action));
-                        // As in Fabric, opening up a member also opens its class, or other loaders still could not reach it.
                         if (!action.equals("mutable")) {
                             widenOwner(p[2], action);
                         }
@@ -75,6 +74,7 @@ final class AccessWidener {
         }
     }
 
+    /** As in Fabric, opening a member also opens its class, or other loaders still could not reach it. */
     private void widenOwner(String owner, String action) {
         classes.merge(owner, action, (a, b) -> a.equals("extendable") || b.equals("extendable") ? "extendable" : a);
     }

@@ -8,9 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Adds Vellum to a Linux Prism program as its own mod loader, next to the ones it has: a page in the Install Loader
- * dialog, and an entry in the loader table that makes mod search treat a Vellum instance like a Fabric one.
- * New code and data go in two segments appended to the file; two call sites are pointed at the code.
+ * Adds Vellum to a Linux Prism program beside its own loaders: an Install Loader page, and a loader table entry that
+ * makes mod search treat it like Fabric. Two call sites are pointed at code in two segments appended to the file.
  */
 public final class PrismInject {
     static final String MARKER = "vellum-loader-injected-1";
@@ -66,7 +65,6 @@ public final class PrismInject {
         ElfFile.Symbol thunk = elf.symbol(GET_PAGES_THUNK);
         ElfFile.Symbol table = elf.symbol(TABLE);
         int body = elf.offsetOf(pages.address());
-        // The dialog allocates a 0x120 byte page, hands it the profile at +0x30 and lists it by its base at +0x90.
         require(contains(data, body, pages.size(), "bf20010000"), "the size of a loader page");
         require(contains(data, body, pages.size(), "480590000000"), "the layout of a loader page");
         require(contains(data, body, pages.size(), "488b5d30"), "where the dialog keeps the profile");
@@ -222,7 +220,6 @@ public final class PrismInject {
         c.leaRax(conflicts).raw("48894348");
         c.raw("48c74350").int32(CONFLICTS.size());
         X86 insert = new X86(0).raw("bf").int32(1).raw("4889de", "488b5020", "488d4810");
-        // "/" sorts before every other uid, so the node always goes left of the current first one.
         byte[] head = insert.bytes();
         int callLength = 6;
         int reload = 7;

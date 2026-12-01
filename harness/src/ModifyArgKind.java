@@ -117,7 +117,6 @@ final class ModifyArgKind implements InjectionKind {
         TypeKind argKind = TypeKind.from(operands.get(offset));
         int leading = Sugar.leading(h.method());
         int extra = leading - 1;
-        // The handler may ask for every argument of the call instead of only the one it replaces.
         boolean all = callParams > 1 && leading >= callParams
                 && h.method().methodTypeSymbol().parameterList().subList(0, callParams).equals(operands.subList(receiver, operands.size()));
         if (!all) {

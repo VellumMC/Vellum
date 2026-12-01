@@ -11,7 +11,7 @@ public record ReloadRequest(String kind, String address, String name, String typ
         checker = check;
     }
 
-    /** Asked before the running game is stopped: why the mods of this profile (null for the current one) cannot load, or null. */
+    /** Why the mods of a profile (null for the current one) cannot load, or null; asked before the game stops. */
     public static String check(Path profile) {
         return checker.apply(profile);
     }
