@@ -1,8 +1,5 @@
 package vellum.ui;
 
-import java.util.Locale;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -12,6 +9,8 @@ import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import vellum.auto.StatusInfo;
+import vellum.auto.ServerLabel;
+import vellum.status.BrandSink;
 import vellum.status.StatusSink;
 
 public final class VellumUi {
@@ -19,28 +18,11 @@ public final class VellumUi {
     }
 
     static final int ICON = 16;
-    static final Pattern VERSION = Pattern.compile("\\d+(?:\\.\\d+)+(?:[-\\w.]*)?");
-    static final String[] KNOWN = {"neoforge", "forge", "fabric", "quilt", "vellum", "purpur", "leaf", "paper", "spigot", "bukkit", "sponge", "cuberite",
-            "glowstone", "minestom"};
 
     public static Button titleButton(Screen parent) {
         int w = 74;
         return Button.builder(Component.literal("Vellum"), b -> Minecraft.getInstance().setScreenAndShow(new VellumScreen(parent)))
                 .bounds(parent.width - w - 4, parent.height - 36, w, 20).build();
-    }
-
-    static String[] guess(String versionName) {
-        String v = versionName == null ? "" : versionName;
-        String lower = v.toLowerCase(Locale.ROOT);
-        String loader = "vanilla";
-        for (String k : KNOWN) {
-            if (lower.contains(k)) {
-                loader = k;
-                break;
-            }
-        }
-        Matcher m = VERSION.matcher(v);
-        return new String[]{loader, m.find() ? m.group() : v};
     }
 
     public static void entryLine(ServerSelectionList.OnlineServerEntry entry, GuiGraphicsExtractor g) {
@@ -52,11 +34,10 @@ public final class VellumUi {
         }
         String version = sd.version == null ? "" : sd.version.getString();
         StatusInfo info = StatusSink.of(sd);
-        String[] guess = guess(version);
-        line(g, x, y, info, info != null ? info.loader() : guess[0], guess[1]);
+        line(g, x, y, info, ServerLabel.of(version, BrandSink.of(sd)));
     }
 
-    static void line(GuiGraphicsExtractor g, int x, int y, StatusInfo info, String loader, String version) {
+    static void line(GuiGraphicsExtractor g, int x, int y, StatusInfo info, ServerLabel server) {
         Font font = Minecraft.getInstance().font;
         int ty = y + 4;
         if (info != null && !info.pack().isEmpty()) {
@@ -65,10 +46,12 @@ public final class VellumUi {
             g.text(font, label, x + ICON + 4, ty, 0xFFFFFFFF);
             int lx = x + ICON + 4 + font.width(label) + 10;
             IconStore.draw(g, IconStore.loader(info.loader()), lx, y, ICON);
-            g.text(font, info.loader() + " (" + version + ")", lx + ICON + 4, ty, 0xFFA0A0A0);
+            g.text(font, new ServerLabel(info.loader(), info.loader(), server.version()).text(), lx + ICON + 4, ty, 0xFFA0A0A0);
             return;
         }
+        String loader = info != null ? info.loader() : server.loader();
+        String text = info != null ? new ServerLabel(loader, loader, server.version()).text() : server.text();
         IconStore.draw(g, IconStore.loader(loader), x, y, ICON);
-        g.text(font, loader + " (" + version + ")", x + ICON + 4, ty, 0xFFA0A0A0);
+        g.text(font, text, x + ICON + 4, ty, 0xFFA0A0A0);
     }
 }

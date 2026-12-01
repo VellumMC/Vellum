@@ -5,6 +5,7 @@ import java.lang.classfile.CodeElement;
 import java.lang.classfile.CodeTransform;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.FieldInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.ReturnInstruction;
 import java.lang.constant.ClassDesc;
@@ -18,6 +19,7 @@ final class UiHooks {
     static final ClassDesc UI = ClassDesc.of("vellum.ui.VellumUi");
     static final String MOJANG_APP_ID = "com.mojang.minecraft";
     static final String APP_ID = "net.vellum.game";
+    static final ClassDesc BRANDS = ClassDesc.of("vellum.status.BrandSink");
     static final ClassDesc WINDOW_ICON = ClassDesc.of("vellum.ui.WindowIcon");
     static final ClassDesc SINK = ClassDesc.of("vellum.status.StatusSink");
     static final ClassDesc CODEC_WRAP = ClassDesc.of("vellum.status.StatusCodec");
@@ -39,6 +41,8 @@ final class UiHooks {
                     transform(loader, bytes, "extractContent", null, new EntryLine());
             case "net.minecraft.client.multiplayer.ServerStatusPinger$1" -> transform(loader, bytes, "handleStatusResponse", null, new PingSeen());
             case "net.minecraft.network.protocol.status.ServerStatus" -> transform(loader, bytes, "<clinit>", null, new CodecWrap());
+            case "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl" ->
+                    transform(loader, bytes, "handleCustomPayload", null, new BrandSeen(name));
             case "com.mojang.blaze3d.platform.IconSet" -> transform(loader, bytes, "getStandardIcons", null, new WindowIcons());
             case "com.mojang.blaze3d.systems.RenderSystem" -> appId(loader, bytes);
             default -> bytes;
@@ -66,6 +70,26 @@ final class UiHooks {
         ClassFile cf = classFile(loader);
         return cf.transformClass(cf.parse(bytes), ClassTransform.transformingMethodBodies(
                 m -> m.methodName().stringValue().equals(method) && (desc == null || m.methodType().stringValue().equals(desc)), t));
+    }
+
+    static final class BrandSeen implements CodeTransform {
+        final ClassDesc self;
+
+        BrandSeen(String name) {
+            this.self = ClassDesc.of(name);
+        }
+
+        @Override
+        public void accept(CodeBuilder cb, CodeElement ce) {
+            cb.with(ce);
+            if (ce instanceof FieldInstruction f && f.opcode() == Opcode.PUTFIELD && f.name().stringValue().equals("serverBrand")) {
+                cb.aload(0);
+                cb.getfield(self, "serverData", SERVER_DATA);
+                cb.aload(0);
+                cb.getfield(self, "serverBrand", ConstantDescs.CD_String);
+                cb.invokestatic(BRANDS, "seen", MethodTypeDesc.of(ConstantDescs.CD_void, SERVER_DATA, ConstantDescs.CD_String));
+            }
+        }
     }
 
     static final class WindowIcons implements CodeTransform {
