@@ -56,7 +56,14 @@ public final class VellumFolder extends AbstractWidget {
         rows.add(new Row("Modpacks", String.valueOf(Packs.list().size()), () -> mc.setScreenAndShow(new PacksScreen(screen))));
         rows.add(new Row("Settings", "", () -> mc.setScreenAndShow(new SettingsScreen(screen))));
         if (Boolean.getBoolean("vellum.session")) {
-            rows.add(new Row("Reload mods", "", () -> ReloadRequest.request(ReloadRequest.menu())));
+            rows.add(new Row("Reload mods", "", () -> {
+                String problem = ReloadRequest.check(null);
+                if (problem == null) {
+                    ReloadRequest.request(ReloadRequest.menu());
+                } else {
+                    mc.setScreenAndShow(new ProblemScreen(screen, problem));
+                }
+            }));
         }
         layout();
     }

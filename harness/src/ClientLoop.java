@@ -245,6 +245,7 @@ public class ClientLoop {
         ClassLoadingMXBean cl = ManagementFactory.getClassLoadingMXBean();
         ERR.println("cycle,menu_ms,stop_ms,loaded,total_loaded,unloaded,heap_mb,threads_left,loader_freed,exit_code");
         final boolean sessionMode = Boolean.getBoolean("vellum.session");
+        vellum.auto.ReloadRequest.checkWith(ModLoader::problems);
         for (int i = 1; sessionMode || i <= cycles; i++) {
             PrintStream out0 = System.out;
             PrintStream err0 = System.err;

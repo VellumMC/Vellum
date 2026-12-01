@@ -1,9 +1,6 @@
 package vellum.ui;
 
-import com.mojang.blaze3d.Blaze3D;
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
@@ -47,7 +44,7 @@ public final class ModsScreen extends Screen {
         int left = (width - buttons * 3 - 8) / 2;
         settings = addRenderableWidget(Button.builder(Component.literal("Settings"), b -> openSettings())
                 .bounds(left, height - 28, buttons, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Open mods folder"), b -> openFolder())
+        addRenderableWidget(Button.builder(Component.literal("Open mods folder"), b -> ProblemScreen.openFolder())
                 .bounds(left + buttons + 4, height - 28, buttons, 20).build());
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
                 .bounds(left + (buttons + 4) * 2, height - 28, buttons, 20).build());
@@ -81,16 +78,6 @@ public final class ModsScreen extends Screen {
         } catch (Throwable t) {
             System.err.println("  settings screen of " + selected.getMetadata().getId() + " failed: " + t);
             settings.active = false;
-        }
-    }
-
-    void openFolder() {
-        Path dir = Path.of(System.getProperty("vellum.mods", "mods"));
-        try {
-            Files.createDirectories(dir);
-            Blaze3D.openPath(dir);
-        } catch (Exception e) {
-            System.err.println("  could not open " + dir + ": " + e);
         }
     }
 

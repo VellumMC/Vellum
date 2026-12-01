@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConfirmScreen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
@@ -64,7 +65,11 @@ public final class ClientBridge {
             ((Connection) Payloads.field(listener, "connection")).send(new ServerboundCustomQueryAnswerPacket(pkt.transactionId(),
                     new Payloads.Answer("{\"v\":1,\"status\":\"" + status + "\"}")));
             Payloads.log("server offered a modpack, answered " + status);
-            if (status.equals("switch")) {
+            String problem = status.equals("switch") ? ReloadRequest.check(profile) : null;
+            if (problem != null) {
+                Payloads.log("the modpack cannot be loaded: " + problem);
+                ((Connection) Payloads.field(listener, "connection")).disconnect(Component.literal(problem));
+            } else if (status.equals("switch")) {
                 Packs.record(profile, packName, sd.ip);
                 ReloadState.begin("Switching modpack");
                 ReloadRequest.request(new ReloadRequest("multiplayer", sd.ip, sd.name, sd.type().name(), profile));
@@ -98,6 +103,13 @@ public final class ClientBridge {
                 Installer.Result r = Installer.install(host, port, plan, profile, msg -> ReloadState.set(0.3f, msg));
                 Packs.record(profile, packName.isEmpty() ? m.name() : packName, ip);
                 Payloads.log("installed " + r.downloaded() + " mods, removed " + r.removed() + ", " + r.bytes() + " bytes");
+                String problem = ReloadRequest.check(profile);
+                if (problem != null) {
+                    Payloads.log("the modpack cannot be loaded: " + problem);
+                    ReloadState.end();
+                    mc.execute(() -> mc.setScreenAndShow(new vellum.ui.ProblemScreen(new TitleScreen(), problem)));
+                    return;
+                }
                 ReloadRequest.request(new ReloadRequest("multiplayer", ip, name, type, profile));
             } catch (Throwable e) {
                 Payloads.log("install failed: " + e);

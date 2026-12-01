@@ -369,14 +369,72 @@ final class ModLoader {
         return sb.toString();
     }
 
+    // Fabric Loader ships MixinExtras, so mods depend on it as a mod; Vellum has its own under the same package.
+    static final String MIXIN_EXTRAS_VERSION = "0.5.5";
+
     static List<vellum.deps.ModNode> builtins() {
         return List.of(vellum.deps.ModNode.builtin("minecraft", GAME_VERSION),
                 vellum.deps.ModNode.builtin("java", javaVersion()),
-                vellum.deps.ModNode.builtin("fabricloader", VellumLoader.LOADER_VERSION).lenient());
+                vellum.deps.ModNode.builtin("fabricloader", VellumLoader.LOADER_VERSION).lenient(),
+                vellum.deps.ModNode.builtin("mixinextras", MIXIN_EXTRAS_VERSION).lenient());
     }
 
     // Vellum has its own mod list and provides Mod Menu's API, so mods that ask for it are still satisfied.
     static final String MOD_MENU = "modmenu";
+
+    /** Returns why the mods a reload would load cannot be loaded, or null if they can. Nothing in use is touched. */
+    static String problems(Path profile) {
+        if (Boolean.getBoolean("vellum.tolerant")) {
+            return null;
+        }
+        List<Path> extras = profile == null ? extraDirs : List.of(profile.resolve("mods"));
+        PrintStream quiet = new PrintStream(java.io.OutputStream.nullOutputStream());
+        Path unpacked = null;
+        try {
+            unpacked = Files.createTempDirectory("vellum-check");
+            List<Cand> all = new ArrayList<>();
+            for (Path jar : jars(Path.of(System.getProperty("vellum.mods", "mods")), extras, quiet)) {
+                collect(jar, all, unpacked, 0, quiet);
+            }
+            resolve(all, "client", quiet);
+            return null;
+        } catch (IllegalStateException e) {
+            return e.getMessage();
+        } catch (java.io.IOException e) {
+            return "The mods could not be read: " + e.getMessage();
+        } finally {
+            if (unpacked != null) {
+                try (var s = Files.walk(unpacked)) {
+                    s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+                } catch (java.io.IOException ignored) {
+                }
+            }
+        }
+    }
+
+    static List<Path> jars(Path dir, List<Path> extras, PrintStream log) throws java.io.IOException {
+        List<Path> found = new ArrayList<>();
+        List<Path> dirs = new ArrayList<>();
+        dirs.add(dir);
+        dirs.addAll(extras);
+        for (Path d : dirs) {
+            if (Files.isDirectory(d)) {
+                try (var s = Files.list(d)) {
+                    found.addAll(s.filter(p -> p.toString().endsWith(".jar")).sorted().toList());
+                }
+            }
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        List<Path> out = new ArrayList<>();
+        for (Path jar : found) {
+            if (seen.add(jar.getFileName() + ":" + jar.toFile().length())) {
+                out.add(jar);
+            } else {
+                log.println("  jar " + jar + " ignored, an identical file was already found");
+            }
+        }
+        return out;
+    }
 
     static List<Cand> resolve(List<Cand> all, String env, PrintStream log) {
         List<vellum.deps.ModNode> nodes = new ArrayList<>();
@@ -432,17 +490,6 @@ final class ModLoader {
         long tStart = System.nanoTime();
         vellum.hooks.ReloadState.set(0.15f, "Loading mods");
         org.spongepowered.asm.service.MixinService.reset();
-        List<Path> jars = new ArrayList<>();
-        try (var s = Files.list(dir)) {
-            jars.addAll(s.filter(p -> p.toString().endsWith(".jar")).sorted().toList());
-        }
-        for (Path extra : extraDirs) {
-            if (Files.isDirectory(extra)) {
-                try (var s = Files.list(extra)) {
-                    jars.addAll(s.filter(p -> p.toString().endsWith(".jar")).sorted().toList());
-                }
-            }
-        }
         MixinWeaver.Registry registry = new MixinWeaver.Registry();
         registry.widening.loader = game;
         if (game instanceof BootLoop.GenLoader gl) {
@@ -451,12 +498,7 @@ final class ModLoader {
         String env = kinds.contains("client") ? "client" : "server";
         Path gameDir = Path.of("").toAbsolutePath();
         List<Cand> all = new ArrayList<>();
-        java.util.Set<String> seenFiles = new java.util.HashSet<>();
-        for (Path jar : jars) {
-            if (!seenFiles.add(jar.getFileName() + ":" + jar.toFile().length())) {
-                log.println("  jar " + jar + " ignored, an identical file was already found");
-                continue;
-            }
+        for (Path jar : jars(dir, extraDirs, log)) {
             collect(jar, all, gameDir.resolve(".vellum/jars"), 0, log);
         }
         long tCollect = System.nanoTime();
