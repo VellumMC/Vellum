@@ -6,7 +6,6 @@ import java.lang.classfile.CodeTransform;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.FieldInstruction;
-import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.ReturnInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
@@ -37,7 +36,6 @@ final class UiHooks {
     static byte[] instrument(String name, byte[] bytes, ClassLoader loader) {
         return switch (name) {
             case "net.minecraft.client.gui.screens.TitleScreen" -> transform(loader, bytes, "init", "()V", new TitleButton(name));
-            case "net.minecraft.client.gui.screens.multiplayer.ServerSelectionList" -> transform(loader, bytes, "<init>", null, new RowHeight());
             case "net.minecraft.client.gui.screens.multiplayer.ServerSelectionList$OnlineServerEntry" ->
                     transform(loader, bytes, "extractContent", null, new EntryLine());
             case "net.minecraft.client.multiplayer.ServerStatusPinger$1" -> transform(loader, bytes, "handleStatusResponse", null, new PingSeen());
@@ -129,21 +127,6 @@ final class UiHooks {
                 cb.invokestatic(UI, "titleButton", MethodTypeDesc.of(BUTTON, SCREEN));
                 cb.invokevirtual(self, "addRenderableWidget", MethodTypeDesc.of(LISTENER, LISTENER));
                 cb.pop();
-            }
-            cb.with(ce);
-        }
-    }
-
-    static final class RowHeight implements CodeTransform {
-        boolean done;
-
-        @Override
-        public void accept(CodeBuilder cb, CodeElement ce) {
-            if (!done && ce instanceof InvokeInstruction i && i.opcode() == Opcode.INVOKESPECIAL && i.name().stringValue().equals("<init>")
-                    && i.owner().asInternalName().endsWith("ObjectSelectionList")) {
-                done = true;
-                cb.bipush(20);
-                cb.iadd();
             }
             cb.with(ce);
         }
