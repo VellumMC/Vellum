@@ -39,7 +39,7 @@ public final class Cli {
                 "  --cli prism-restore --prism <path>",
                 "  --cli prism-site-meta --out <dir> --version <vellum> --mc <minecraft> [--mc ...] --jar <client jar> --url <https release url> [--release-time <time>]",
                 "  --render <file.png> [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown] [--scale 1|2]",
-                "Exit codes: 0 success, 1 error, 2 wrong arguments, 3 Prism is running (prism-patch).");
+                "Exit codes: 0 success, 1 error, 2 wrong arguments, 3 Prism is running (prism-patch, prism-restore).");
     }
 
     public static int run(String[] args, PrintStream out, PrintStream err) {
@@ -92,7 +92,7 @@ public final class Cli {
                 return siteMeta(values, mcList, out, err);
             }
             if ("prism-restore".equals(early)) {
-                return prismRestore(values.get("--prism"), env, out, err);
+                return prismRestore(values.get("--prism"), env, out, err, flags.contains("--force-running"));
             }
             Catalog catalog = Catalog.load(hosts, bundled, flags.contains("--offline"), USER_AGENT, m -> err.println("Note: " + m));
             if (flags.contains("--list")) {
@@ -221,12 +221,12 @@ public final class Cli {
         return 0;
     }
 
-    static int prismRestore(String arg, PrismLocator.Env env, PrintStream out, PrintStream err) throws IOException {
+    static int prismRestore(String arg, PrismLocator.Env env, PrintStream out, PrintStream err, boolean force) throws IOException {
         if (arg == null || arg.equals("auto")) {
             err.println("Error: prism-restore needs --prism <path>");
             return 2;
         }
-        Report r = PrismFlow.restore(PrismLocator.choose(env, Path.of(arg)));
+        Report r = PrismFlow.restore(PrismLocator.choose(env, Path.of(arg)), force);
         out.println(r.text());
         out.println("Done.");
         return 0;

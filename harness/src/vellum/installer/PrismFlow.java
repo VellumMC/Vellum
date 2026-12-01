@@ -128,6 +128,13 @@ public final class PrismFlow {
     }
 
     public static Report restore(PrismLocator.Candidate c) throws IOException {
+        return restore(c, false);
+    }
+
+    public static Report restore(PrismLocator.Candidate c, boolean forceRunning) throws IOException {
+        if (c.running() && !forceRunning) {
+            throw new PrismRunningException("Restore original");
+        }
         if (c.kind() == PrismLocator.Kind.APPIMAGE) {
             Report report = new Report();
             report.merge(AppImageFlow.restore(c));

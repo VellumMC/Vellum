@@ -30,6 +30,27 @@ public final class AppImageFlow {
         return appImage.toAbsolutePath().getParent().resolve(FOLDER);
     }
 
+    public static Path extractedRoot(Path appImage) {
+        Map<String, Object> r = readRecord(appImage);
+        if (r != null && r.get("extractedRoot") instanceof String s && !s.isBlank()) {
+            return Path.of(s).toAbsolutePath().normalize();
+        }
+        return folderOf(appImage).resolve("squashfs-root").toAbsolutePath().normalize();
+    }
+
+    public static boolean runsFrom(PrismProcs.Proc p, Path root) {
+        String prefix = root.toString().endsWith("/") ? root.toString() : root + "/";
+        if (p.exe() != null && p.exe().toAbsolutePath().normalize().startsWith(root)) {
+            return true;
+        }
+        for (String a : p.args()) {
+            if (a.startsWith(prefix) || a.equals(root.toString())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean isAppImage(Path f) {
         try (InputStream in = Files.newInputStream(f)) {
             byte[] h = in.readNBytes(11);

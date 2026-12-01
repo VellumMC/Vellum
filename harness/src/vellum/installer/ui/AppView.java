@@ -283,7 +283,7 @@ public final class AppView implements Scene.Layout {
             prismStatus.setText(c.statusLine());
             prismStatus.tone(c.blocked() != null || c.status().state() == vellum.installer.PrismPatcher.State.UNSUPPORTED ? 2
                     : c.running() ? 3 : c.patched() ? 1 : 0);
-            prismRestore.setEnabled(c.blocked() == null && java.nio.file.Files.isRegularFile(c.kind() == PrismLocator.Kind.APPIMAGE
+            prismRestore.setEnabled(c.blocked() == null && !c.running() && java.nio.file.Files.isRegularFile(c.kind() == PrismLocator.Kind.APPIMAGE
                     ? vellum.installer.AppImageFlow.folderOf(c.program()).resolve(vellum.installer.AppImageFlow.RECORD) : vellum.installer.PrismPatcher.recordOf(c.program())));
         }
         PrismLocator.Candidate cur = selectedPrism();

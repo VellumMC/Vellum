@@ -4,6 +4,10 @@ import java.io.IOException;
 
 public final class PrismRunningException extends IOException {
     public PrismRunningException() {
-        super("Prism is running. Close it, then press Patch Prism.");
+        this("Patch Prism");
+    }
+
+    public PrismRunningException(String action) {
+        super("Prism is running. Close it, then press " + action + ".");
     }
 }

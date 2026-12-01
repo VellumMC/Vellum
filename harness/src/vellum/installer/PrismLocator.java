@@ -438,7 +438,9 @@ public final class PrismLocator {
     }
 
     public static List<Candidate> refreshRunning(Env env, List<Candidate> list) {
-        List<PrismProcs.Running> run = PrismProcs.findPrism(env.reader().read(), ProcessHandle.current().pid());
+        List<PrismProcs.Proc> procs = env.reader().read();
+        long self = ProcessHandle.current().pid();
+        List<PrismProcs.Running> run = PrismProcs.findPrism(procs, self);
         List<Candidate> out = new ArrayList<>();
         for (Candidate c : list) {
             PrismProcs.Running m = null;
@@ -447,7 +449,24 @@ public final class PrismLocator {
                     m = r;
                 }
             }
-            Candidate n = c.withRunning(m != null, m == null ? 0 : m.pid());
+            boolean running = m != null;
+            long pid = m == null ? 0 : m.pid();
+            if (c.kind() == Kind.APPIMAGE) {
+                Path root = AppImageFlow.extractedRoot(c.program());
+                for (PrismProcs.Running r : run) {
+                    if (r.program().toAbsolutePath().normalize().startsWith(root)) {
+                        running = true;
+                        pid = pid == 0 ? r.pid() : pid;
+                    }
+                }
+                for (PrismProcs.Proc p : procs) {
+                    if (p.pid() != self && AppImageFlow.runsFrom(p, root)) {
+                        running = true;
+                        pid = pid == 0 ? p.pid() : pid;
+                    }
+                }
+            }
+            Candidate n = c.withRunning(running, pid);
             out.add(n.withText(describeLine(env, n)));
         }
         return out;
@@ -583,7 +602,8 @@ public final class PrismLocator {
                 a.categories = e.categories();
             }
         }
-        for (PrismProcs.Running r : PrismProcs.findPrism(env.reader().read(), ProcessHandle.current().pid())) {
+        List<PrismProcs.Proc> procs = env.reader().read();
+        for (PrismProcs.Running r : PrismProcs.findPrism(procs, ProcessHandle.current().pid())) {
             Path pp = r.program();
             Kind k = pp.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".appimage") ? Kind.APPIMAGE : r.mountOnly() ? Kind.CUSTOM : classify(env, pp);
             Acc a = acc(map, pp, k);
@@ -599,6 +619,7 @@ public final class PrismLocator {
         if (realRunning) {
             map.values().removeIf(a -> a.running && a.mountOnly);
         }
+        fold(map, procs);
         List<Candidate> out = new ArrayList<>();
         for (Acc a : map.values()) {
             out.add(build(env, a));
@@ -618,6 +639,42 @@ public final class PrismLocator {
         return false;
     }
 
+    private static void fold(Map<Path, Acc> map, List<PrismProcs.Proc> procs) {
+        long self = ProcessHandle.current().pid();
+        List<Path> drop = new ArrayList<>();
+        for (Acc app : new ArrayList<>(map.values())) {
+            if (app.kind != Kind.APPIMAGE) {
+                continue;
+            }
+            Path root = AppImageFlow.extractedRoot(app.program);
+            for (Acc other : map.values()) {
+                if (other != app && other.program.startsWith(root)) {
+                    app.running |= other.running;
+                    if (other.running && app.pid == 0) {
+                        app.pid = other.pid;
+                    }
+                    app.source("extracted copy");
+                    if (other.data != null) {
+                        app.data(other.data, Math.max(1, other.rank), other.dataSource);
+                    }
+                    drop.add(other.program);
+                }
+            }
+            for (PrismProcs.Proc p : procs) {
+                if (p.pid() != self && AppImageFlow.runsFrom(p, root)) {
+                    app.running = true;
+                    if (app.pid == 0) {
+                        app.pid = p.pid();
+                    }
+                    app.source("running");
+                }
+            }
+        }
+        for (Path d : drop) {
+            map.remove(d);
+        }
+    }
+
     private static int order(Candidate c) {
         int o = c.running() ? 0 : 1;
         if (c.kind() == Kind.FLATPAK || c.blocked() != null) {
@@ -634,7 +691,7 @@ public final class PrismLocator {
             Kind k = lower.endsWith(".appimage") ? Kind.APPIMAGE : classifyChosen(env, p);
             Acc a = acc(map, p, k);
             a.source("chosen");
-            return build(env, a);
+            return refreshRunning(env, List.of(build(env, a))).get(0);
         }
         if (!Files.isDirectory(p)) {
             throw new IOException(p + " does not exist.");
@@ -661,7 +718,7 @@ public final class PrismLocator {
             if (!images.isEmpty()) {
                 Acc a = acc(map, images.get(0), Kind.APPIMAGE);
                 a.source("chosen");
-                return build(env, a);
+                return refreshRunning(env, List.of(build(env, a))).get(0);
             }
             throw new IOException("No Prism program (prismlauncher or a Prism AppImage) was found in " + p + " or two levels below it.");
         }
@@ -674,7 +731,7 @@ public final class PrismLocator {
         }
         Acc a = acc(map, pick, classifyChosen(env, pick));
         a.source("chosen");
-        return build(env, a);
+        return refreshRunning(env, List.of(build(env, a))).get(0);
     }
 
     private static Kind classifyChosen(Env env, Path p) {
