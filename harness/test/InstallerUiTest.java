@@ -654,7 +654,7 @@ public class InstallerUiTest {
 
         Path base2 = fresh("pui");
         Path home2 = Files.createDirectories(base2.resolve("home"));
-        Files.createDirectories(home2.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
+        Files.createDirectories(home2.resolve(".local/share/flatpak/app/org.prismlauncher.PrismLauncher"));
         AppView b = prismView(PrismLocator.Env.of("Linux", home2, Files.createDirectories(base2.resolve("root")), java.util.Map.of()), bundled);
         MixinTestSupport.check("blocked installs are listed but not patchable", b.prismCandidates().size() == 1 && !b.install.enabled() && b.prismStatus.tone() == 2
                 && b.prismStatus.text().startsWith("Cannot patch"));

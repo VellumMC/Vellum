@@ -225,7 +225,7 @@ public final class Render {
                 }
                 case "prism-blocked" -> {
                     Files.createDirectories(home.resolve("Downloads"));
-                    Files.createDirectories(home.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
+                    Files.createDirectories(home.resolve(".local/share/flatpak/app/org.prismlauncher.PrismLauncher"));
                 }
                 default -> {
                 }

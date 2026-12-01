@@ -1023,6 +1023,9 @@ public class InstallerTest {
         Path nativeBin = prog(root, "usr/bin/prismlauncher", good, true);
         Path appimage = prog(home, "Downloads/PrismLauncher-Linux-x86_64.AppImage", "AppImage".repeat(100).getBytes(), true);
         Path flatData = Files.createDirectories(home.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
+        Files.createDirectories(home.resolve(".local/share/flatpak/app/org.prismlauncher.PrismLauncher"));
+        Path backup = prog(home, "Applications/PrismLauncher.backup-1/PrismLauncher-Linux-x86_64.AppImage", "AppImage".repeat(100).getBytes(), true);
+        Path oldCopy = prog(home, "Applications/PrismLauncher/PrismLauncher-Linux-x86_64.AppImage.zs-old", "AppImage".repeat(100).getBytes(), true);
         Path userBin = prog(home, ".local/bin/prismlauncher", good, true);
         Path script = prog(home, "bin/prismlauncher", "#!/bin/sh\n".getBytes(), false);
         PrismLocator.Env restricted = new PrismLocator.Env("Linux", home, root, Map.of(), Files::isExecutable, p -> !p.startsWith(root.resolve("usr")));
@@ -1040,6 +1043,7 @@ public class InstallerTest {
         PrismLocator.Candidate ai = by.apply(appimage);
         MixinTestSupport.check("AppImage is patchable by extraction", ai != null && ai.kind() == PrismLocator.Kind.APPIMAGE && ai.canPatch() && ai.blocked() == null
                 && ai.statusLine().contains("Will extract the AppImage") && ai.statusLine().contains("squashfs-root"));
+        MixinTestSupport.check("backup folders are ignored", by.apply(backup) == null && by.apply(oldCopy) == null);
         PrismLocator.Candidate fp = found.stream().filter(c -> c.kind() == PrismLocator.Kind.FLATPAK).findFirst().orElse(null);
         MixinTestSupport.check("Flatpak refused as read-only", fp != null && !fp.canPatch() && fp.blocked().contains("read-only") && fp.dataDir() == null);
         MixinTestSupport.check("labels say kind and status", nat.toString().contains("Native package") && by.apply(portable).toString().contains("not patched"));

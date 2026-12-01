@@ -471,6 +471,9 @@ public final class PrismLocator {
             }
             for (Path p : found) {
                 Path n = p.toAbsolutePath().normalize();
+                if (backupLike(n)) {
+                    continue;
+                }
                 if (!env.windows() && !env.mac() && !env.executable().test(n)) {
                     continue;
                 }
@@ -482,13 +485,15 @@ public final class PrismLocator {
                 List<Path> files = new ArrayList<>();
                 scanAppImages(dir, 2, files);
                 for (Path f : files) {
+                    if (backupLike(f)) {
+                        continue;
+                    }
                     acc(map, f, Kind.APPIMAGE).source("found on disk");
                 }
             }
         }
         if (!env.windows() && !env.mac()) {
-            for (Path dir : List.of(under(env, "var/lib/flatpak/app/" + FLATPAK_ID), env.home().resolve(".local/share/flatpak/app/" + FLATPAK_ID),
-                    env.home().resolve(".var/app/" + FLATPAK_ID))) {
+            for (Path dir : List.of(under(env, "var/lib/flatpak/app/" + FLATPAK_ID), env.home().resolve(".local/share/flatpak/app/" + FLATPAK_ID))) {
                 if (Files.isDirectory(dir)) {
                     acc(map, dir, Kind.FLATPAK).source("Flatpak folder");
                     break;
@@ -538,6 +543,10 @@ public final class PrismLocator {
                 a.data(r.dataDir(), 1, "process argument");
             }
         }
+        boolean realRunning = map.values().stream().anyMatch(a -> a.running && !a.mountOnly);
+        if (realRunning) {
+            map.values().removeIf(a -> a.running && a.mountOnly);
+        }
         String over = env.var("PRISMLAUNCHER_DATA_DIR");
         List<Candidate> out = new ArrayList<>();
         for (Acc a : map.values()) {
@@ -548,6 +557,17 @@ public final class PrismLocator {
         }
         out.sort((x, y) -> Integer.compare(order(x), order(y)));
         return out;
+    }
+
+    static boolean backupLike(Path p) {
+        for (Path part : p) {
+            String n = part.toString().toLowerCase(Locale.ROOT);
+            if (n.contains("backup") || n.contains(".bak") || n.endsWith("-bak") || n.endsWith(".old") || n.endsWith("-old") || n.endsWith(".orig")
+                    || n.endsWith(".vellum-orig") || n.endsWith(".zs-old")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int order(Candidate c) {
