@@ -18,11 +18,17 @@ public final class ProblemScreen extends VellumScreen {
     static final int LINE = 10;
 
     final String problem;
+    final String subtitle;
     final List<FormattedCharSequence> lines = new ArrayList<>();
     int scroll;
 
     public ProblemScreen(Screen parent, String problem) {
-        super("These mods cannot be loaded", parent);
+        this(parent, "These mods cannot be loaded", "The game is still running with the mods it had.", problem);
+    }
+
+    public ProblemScreen(Screen parent, String title, String subtitle, String problem) {
+        super(title, parent);
+        this.subtitle = subtitle;
         this.problem = problem;
     }
 
@@ -65,7 +71,7 @@ public final class ProblemScreen extends VellumScreen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        g.centeredText(font, "The game is still running with the mods it had.", width / 2, 30, 0xFFA0A0A0);
+        g.centeredText(font, subtitle, width / 2, 30, 0xFFA0A0A0);
         for (int i = 0; i < visible() && scroll + i < lines.size(); i++) {
             g.text(font, lines.get(scroll + i), 20, TOP + i * LINE, 0xFFFFFFFF);
         }

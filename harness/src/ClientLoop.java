@@ -65,6 +65,7 @@ public class ClientLoop {
     }
 
     static ClientSession.State session;
+    static volatile Throwable bootFailure;
 
     static String screenName(Object mc) {
         try {
@@ -246,12 +247,21 @@ public class ClientLoop {
         ERR.println("cycle,menu_ms,stop_ms,loaded,total_loaded,unloaded,heap_mb,threads_left,loader_freed,exit_code");
         final boolean sessionMode = Boolean.getBoolean("vellum.session");
         vellum.auto.ReloadRequest.checkWith(ModLoader::problems);
+        boolean recovering = false;
+        boolean revert = false;
+        String goodMods = System.getProperty("vellum.mods");
+        List<Path> goodExtras = ModLoader.extraDirs;
+        String goodActive = vellum.auto.Packs.active();
+        ClientSession.State prior = null;
         for (int i = 1; sessionMode || i <= cycles; i++) {
             PrintStream out0 = System.out;
             PrintStream err0 = System.err;
             InputStream in0 = System.in;
             Thread.UncaughtExceptionHandler handler0 = Thread.getDefaultUncaughtExceptionHandler();
             BootLoop.exitCode = Integer.MIN_VALUE;
+            bootFailure = null;
+            final long genStartMs = System.currentTimeMillis();
+            revert = false;
             List<Object[]> statics = snapshotStatics(baseLoader);
             BootLoop.GenLoader loader = new BootLoop.GenLoader(urls.toArray(URL[]::new), ClientLoop.class.getClassLoader(), baseLoader);
             WeakReference<ClassLoader> ref = new WeakReference<>(loader);
@@ -268,6 +278,7 @@ public class ClientLoop {
                     Throwable c = t.getCause() != null ? t.getCause() : t;
                     if (!(c instanceof BootLoop.ExitSignal)) {
                         c.printStackTrace();
+                        bootFailure = c;
                     }
                 }
             }, "boot");
@@ -324,6 +335,34 @@ public class ClientLoop {
                 }
                 vellum.hooks.ReloadState.end();
             }
+            if (up && sessionMode) {
+                if (recovering) {
+                    if (goodMods == null) {
+                        System.clearProperty("vellum.mods");
+                    } else {
+                        System.setProperty("vellum.mods", goodMods);
+                    }
+                    ModLoader.extraDirs = goodExtras;
+                    vellum.auto.Packs.restore(goodActive);
+                    recovering = false;
+                } else {
+                    try {
+                        GoodMods.commit(Path.of("").toAbsolutePath());
+                    } catch (Exception e) {
+                        ERR.println("  could not keep the working mods: " + e);
+                    }
+                    goodMods = System.getProperty("vellum.mods");
+                    goodExtras = ModLoader.extraDirs;
+                    goodActive = vellum.auto.Packs.active();
+                }
+                if (vellum.auto.Revert.pending()) {
+                    try {
+                        Class.forName("vellum.ui.RevertNotice", true, loader).getMethod("open").invoke(null);
+                    } catch (Throwable t) {
+                        ERR.println("  could not show the reload notice: " + t);
+                    }
+                }
+            }
             if (up && mc != null) {
                 final Object mcRef = mc;
                 LiveMods.resourceReloader = () -> {
@@ -371,8 +410,22 @@ public class ClientLoop {
                 sampler.report(ERR);
             }
             if (!up) {
-                ERR.println("cycle " + i + ": main menu never came up (boot alive=" + boot.isAlive() + "), aborting");
-                Runtime.getRuntime().halt(2);
+                ERR.println("cycle " + i + ": main menu never came up (boot alive=" + boot.isAlive() + ")");
+                if (!sessionMode || i == 1 || recovering || !GoodMods.available(Path.of("").toAbsolutePath())) {
+                    ERR.println("aborting");
+                    Runtime.getRuntime().halt(2);
+                }
+                revert = true;
+                String why = CrashReason.of(gameDir.toAbsolutePath(), genStartMs, bootFailure);
+                String changes = GoodMods.changes(ModLoader.jars(Path.of(System.getProperty("vellum.mods", "mods")), ModLoader.extraDirs,
+                        new PrintStream(java.io.OutputStream.nullOutputStream())));
+                vellum.auto.Revert.set("Reloading the mods would have crashed the game with this error:\n\n" + why
+                        + (changes.isEmpty() ? "" : "\n\nChanged since the last working mods: " + changes + "."));
+                ERR.println("  reverting to the last working mods; the reload would have crashed with:\n" + why);
+                System.setProperty("vellum.mods", GoodMods.dir(Path.of("").toAbsolutePath()).toString());
+                ModLoader.extraDirs = List.of();
+                session = prior;
+                recovering = true;
             }
             try {
                 for (var w : BootLoop.keptWindows.entrySet()) {
@@ -386,7 +439,9 @@ public class ClientLoop {
             }
             vellum.auto.ReloadRequest request = null;
             boolean ended = false;
-            if (sessionMode) {
+            if (revert) {
+                ERR.println("  stopping the failed generation");
+            } else if (sessionMode) {
                 long waitStart = System.nanoTime();
                 long maxMs = Long.getLong("vellum.session.max", 0L);
                 while (boot.isAlive() && !vellum.auto.ReloadRequest.waiting() && (maxMs == 0 || (System.nanoTime() - waitStart) / 1_000_000 < maxMs)) {
@@ -402,14 +457,17 @@ public class ClientLoop {
                 vellum.hooks.ReloadState.begin("Stopping game");
                 if (request != null && request.kind().equals("menu")) {
                     session = null;
+                    prior = null;
                     ERR.println("  reload requested from the menu");
                 } else if (request != null) {
+                    prior = ClientSession.capture(mc);
                     session = new ClientSession.State(request.kind(), request.address(), request.name(), request.type(), null);
                     ModLoader.extraDirs = List.of(request.profile().resolve("mods"));
                     vellum.auto.Packs.activate(request.profile());
                     ERR.println("  reload requested for " + session.describe() + " with the mods in " + request.profile());
                 } else {
                     session = ClientSession.capture(mc);
+                    prior = session;
                     ERR.println("  session captured: " + (session == null ? "none" : session.describe()));
                 }
             }
@@ -422,7 +480,11 @@ public class ClientLoop {
                 }
             }
             if (boot.isAlive()) {
-                mc.getClass().getMethod("stop").invoke(mc);
+                if (mc != null) {
+                    mc.getClass().getMethod("stop").invoke(mc);
+                } else {
+                    boot.interrupt();
+                }
             }
             boot.join(60_000);
             long stopMs = (System.nanoTime() - t1) / 1_000_000;

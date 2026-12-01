@@ -536,7 +536,9 @@ final class ModLoader {
         String env = kinds.contains("client") ? "client" : "server";
         Path gameDir = Path.of("").toAbsolutePath();
         List<Cand> all = new ArrayList<>();
-        for (Path jar : jars(dir, extraDirs, log)) {
+        List<Path> found = jars(dir, extraDirs, log);
+        GoodMods.attempt = found;
+        for (Path jar : found) {
             collect(jar, all, gameDir.resolve(".vellum/jars"), 0, log);
         }
         long tCollect = System.nanoTime();

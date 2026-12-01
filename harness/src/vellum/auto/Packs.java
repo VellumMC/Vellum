@@ -38,6 +38,10 @@ public final class Packs {
         active = profile == null ? "" : profile.getFileName().toString();
     }
 
+    public static void restore(String id) {
+        active = id;
+    }
+
     public static boolean isActive(String manifestHash) {
         return !active.isEmpty() && active.equals(dir(manifestHash).getFileName().toString());
     }
