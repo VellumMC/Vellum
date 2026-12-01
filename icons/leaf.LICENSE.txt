@@ -1,0 +1,9 @@
+NOTICE: If you wish for your logo to be removed from this collection, please open an issue at https://github.com/VellumMC/Vellum/issues
+
+Icon:        leaf.png
+Project:     Leaf
+Source:      https://www.leafmc.one/logo.png
+License:     none stated for this file; permission from the Leaf project is pending
+Downloaded:  2026-12-01, unmodified
+
+The logo belongs to its owners. The project name and logo may also be trademarks of their owners.

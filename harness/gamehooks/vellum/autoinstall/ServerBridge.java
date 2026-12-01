@@ -90,7 +90,7 @@ public final class ServerBridge {
         }
     }
 
-    static final String[] FAKE_LOADERS = {"vanilla", "fabric", "quilt", "vellum", "forge", "neoforge", "purpur", "paper", "sponge", "cuberite",
+    static final String[] FAKE_LOADERS = {"vanilla", "fabric", "quilt", "vellum", "forge", "neoforge", "purpur", "leaf", "paper", "sponge", "cuberite",
             "glowstone", "minestom", "sinytra-connector", "other"};
     static final String FAKE = vellum.hooks.BuildInfo.DEV ? System.getProperty("vellum.debug.fakeicon") : null;
 

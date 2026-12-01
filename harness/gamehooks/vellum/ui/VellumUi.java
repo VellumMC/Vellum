@@ -20,7 +20,7 @@ public final class VellumUi {
 
     static final int ICON = 16;
     static final Pattern VERSION = Pattern.compile("\\d+(?:\\.\\d+)+(?:[-\\w.]*)?");
-    static final String[] KNOWN = {"neoforge", "forge", "fabric", "quilt", "vellum", "purpur", "paper", "spigot", "bukkit", "sponge", "cuberite",
+    static final String[] KNOWN = {"neoforge", "forge", "fabric", "quilt", "vellum", "purpur", "leaf", "paper", "spigot", "bukkit", "sponge", "cuberite",
             "glowstone", "minestom"};
 
     public static Button titleButton(Screen parent) {
