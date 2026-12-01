@@ -38,9 +38,17 @@ public final class ModList {
                 .thenComparing(m -> m.getMetadata().getId())).toList();
     }
 
+    static final java.util.regex.Pattern MAVEN_ID = java.util.regex.Pattern.compile("(org|io|com|net|de|dev|me|ch|fr|uk|eu|xyz|gg)_[a-z0-9_.\\-]+");
+
     static boolean library(ModContainer m) {
         String id = m.getMetadata().getId();
-        return hidden(m) || LIBRARY_IDS.contains(id) || id.startsWith("fabric-") || LIBRARY_NAME.matcher(m.getMetadata().getName()).matches();
+        return hidden(m) || generated(m) || LIBRARY_IDS.contains(id) || id.startsWith("fabric-") || MAVEN_ID.matcher(id).matches()
+                || LIBRARY_NAME.matcher(m.getMetadata().getName()).matches();
+    }
+
+    /** A plain library jar that Loom wrapped as a mod: its id is the maven group and artifact joined with underscores. */
+    static boolean generated(ModContainer m) {
+        return m.getMetadata().containsCustomValue("fabric-loom:generated");
     }
 
     /** Mod Menu's own rule: a "library" badge, or a parent mod the entry belongs under. */

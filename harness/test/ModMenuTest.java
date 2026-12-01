@@ -58,9 +58,12 @@ public class ModMenuTest {
                     container("fabric-api", "Fabric API", false), container("fabric-resource-loader-v1", "Fabric Resource Loader", false),
                     container("cloth", "Cloth Config API", false), container("kotlin", "Some Kotlin Library", false),
                     container("zoomify", "Zoomify", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"client\"]}}"),
-                    container("plain", "Plain", false), container("inner", "Inner Lib", true));
+                    container("plain", "Plain", false), container("inner", "Inner Lib", true),
+                    container("org_quiltmc_parsers_gson", "gson", false), container("io_github_douira_glsl-transformer", "glsl-transformer", false),
+                    container("wrapped", "Wrapped", false, ",\"custom\":{\"fabric-loom:generated\":true}"));
             MixinTestSupport.eq("only real mods", List.of("plain", "zoomify"), ModList.installed(pool).stream().map(m -> m.getMetadata().getId()).toList());
-            MixinTestSupport.eq("the libraries are kept apart", List.of("cloth", "fabric-api", "fabric-resource-loader-v1", "kid", "kotlin", "lib"),
+            MixinTestSupport.eq("the libraries are kept apart", List.of("cloth", "fabric-api", "fabric-resource-loader-v1", "io_github_douira_glsl-transformer", "kid", "kotlin", "lib",
+                    "org_quiltmc_parsers_gson", "wrapped").stream().sorted().toList(),
                     ModList.libraries(pool).stream().map(m -> m.getMetadata().getId()).sorted().toList());
             return null;
         });
