@@ -1260,8 +1260,9 @@ public class InstallerTest {
     }
 
     static void realBinaryTest() throws Exception {
-        Path real = Path.of("/tmp/claude-1000/prism-ai/ex2/shared/bin/prismlauncher");
-        if (!Files.isRegularFile(real)) {
+        String given = System.getenv("VELLUM_TEST_PRISM_BINARY");
+        Path real = given == null || given.isBlank() ? null : Path.of(given);
+        if (real == null || !Files.isRegularFile(real)) {
             System.out.println("SKIP real Prism binary not present");
             return;
         }
