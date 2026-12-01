@@ -7,5 +7,5 @@ Third-party material
 - Loader icons (icons/): each file keeps its own licence, recorded in icons/<name>.LICENSE.txt. The project names and logos may be trademarks of
   their owners. To have a logo removed, open an issue at https://github.com/VellumMC/Vellum/issues.
 - Minecraft is not part of this repository. It is never redistributed here; build tooling reads a copy you provide or fetches it from Mojang.
-- Packages named org.spongepowered.asm.*, com.llamalad7.mixinextras.* and net.fabricmc.* under harness/src use the same names as the upstream
-  APIs so existing mods link against them. They are Vellum's own implementations.
+- Packages named org.spongepowered.asm.*, com.llamalad7.mixinextras.* and net.fabricmc.* under harness/src, and com.terraformersmc.modmenu.api
+  under harness/gamehooks, use the same names as the upstream APIs so existing mods link against them. They are Vellum's own implementations.

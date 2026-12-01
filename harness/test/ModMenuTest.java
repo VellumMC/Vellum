@@ -1,0 +1,53 @@
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import java.lang.reflect.Proxy;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.ModMetadata;
+import net.fabricmc.loader.vellum.ModMetadataImpl;
+import vellum.auto.ModList;
+import vellum.auto.ReloadRequest;
+
+public class ModMenuTest {
+    static ModLoader.Cand mod(String id, String extra) throws Exception {
+        ModMetadataImpl meta = ModMetadataImpl.parse("{\"schemaVersion\":1,\"id\":\"" + id + "\",\"version\":\"1.2.0\"" + extra + "}");
+        return new ModLoader.Cand(Path.of(id + ".jar"), "", meta, id + ".jar", null);
+    }
+
+    static ModContainer container(String id, String name, boolean nested) {
+        ClassLoader cl = ModMenuTest.class.getClassLoader();
+        ModMetadata meta = (ModMetadata) Proxy.newProxyInstance(cl, new Class<?>[]{ModMetadata.class},
+                (p, m, a) -> m.getName().equals("getId") ? id : name);
+        return (ModContainer) Proxy.newProxyInstance(cl, new Class<?>[]{ModContainer.class},
+                (p, m, a) -> m.getName().equals("getMetadata") ? meta : nested ? Optional.of(p) : Optional.empty());
+    }
+
+    public static void main(String[] args) {
+        MixinTestSupport.run("mod menu is replaced", () -> {
+            List<ModLoader.Cand> all = new ArrayList<>(List.of(mod("modmenu", ""),
+                    mod("wants", ",\"depends\":{\"modmenu\":\">=1.0.0\"}")));
+            ByteArrayOutputStream log = new ByteArrayOutputStream();
+            List<ModLoader.Cand> chosen = ModLoader.resolve(all, "client", new PrintStream(log, true));
+            MixinTestSupport.eq("only the other mod loads", List.of("wants"), chosen.stream().map(c -> c.meta().getId()).toList());
+            MixinTestSupport.check("the log says why", log.toString().contains("Mod Menu is not loaded"));
+            return null;
+        });
+        MixinTestSupport.run("installed mods", () -> {
+            List<ModContainer> list = ModList.installed(List.of(container("minecraft", "Minecraft", false), container("b", "beta", false),
+                    container("inner", "Inner", true), container("a", "Alpha", false), container("java", "Java", false),
+                    container("fabricloader", "Fabric Loader", false)));
+            MixinTestSupport.eq("sorted, without built-ins and bundled mods", List.of("a", "b"),
+                    list.stream().map(m -> m.getMetadata().getId()).toList());
+            return null;
+        });
+        MixinTestSupport.run("reload from the menu", () -> {
+            ReloadRequest.request(ReloadRequest.menu());
+            MixinTestSupport.eq("kind", "menu", ReloadRequest.take().kind());
+            return null;
+        });
+        System.exit(MixinTestSupport.finish());
+    }
+}

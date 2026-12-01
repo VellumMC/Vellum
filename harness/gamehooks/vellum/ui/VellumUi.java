@@ -3,11 +3,10 @@ package vellum.ui;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.ServerSelectionList;
 import net.minecraft.client.multiplayer.ServerData;
-import net.minecraft.network.chat.Component;
 import vellum.auto.StatusInfo;
 import vellum.auto.ServerLabel;
 import vellum.status.BrandSink;
@@ -20,10 +19,8 @@ public final class VellumUi {
     static final int ICON = 16;
     static final int GAP = 6;
 
-    public static Button titleButton(Screen parent) {
-        int w = 74;
-        return Button.builder(Component.literal("Vellum"), b -> Minecraft.getInstance().setScreenAndShow(new VellumScreen(parent)))
-                .bounds(parent.width - w - 4, parent.height - 36, w, 20).build();
+    public static AbstractWidget titleWidget(Screen parent) {
+        return new VellumFolder(parent);
     }
 
     // Drawn in the margin left of the row, right-aligned against the server icon, so rows keep their normal height.

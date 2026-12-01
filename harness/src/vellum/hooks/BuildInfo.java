@@ -7,18 +7,19 @@ public final class BuildInfo {
     private BuildInfo() {
     }
 
-    public static final boolean DEV = !"release".equals(type());
+    public static final boolean DEV = !"release".equals(property("type", "dev"));
+    public static final String VERSION = property("version", "dev");
 
-    static String type() {
+    static String property(String key, String fallback) {
         try (InputStream in = BuildInfo.class.getResourceAsStream("/vellum-build.properties")) {
             if (in == null) {
-                return "dev";
+                return fallback;
             }
             Properties p = new Properties();
             p.load(in);
-            return p.getProperty("type", "dev").trim();
+            return p.getProperty(key, fallback).trim();
         } catch (Exception e) {
-            return "dev";
+            return fallback;
         }
     }
 }

@@ -48,8 +48,12 @@ public final class IconStore {
     }
 
     static NativeImage fromFile(Path file) {
+        return fromFile(file, 256 << 10);
+    }
+
+    static NativeImage fromFile(Path file, int limit) {
         try {
-            if (Files.isRegularFile(file) && Files.size(file) <= (256 << 10)) {
+            if (Files.isRegularFile(file) && Files.size(file) <= limit) {
                 return check(NativeImage.read(Files.readAllBytes(file)));
             }
         } catch (Exception e) {
@@ -127,6 +131,31 @@ public final class IconStore {
             img = fromFile(Path.of(bundled, norm + ".png"));
         }
         return register("loader/" + norm, img != null ? img : rasterize(LoaderIcons.loaderGrid(norm)));
+    }
+
+    public static Icon logo() {
+        Icon found = CACHE.get("logo");
+        if (found != null) {
+            return found;
+        }
+        NativeImage img = null;
+        try (java.io.InputStream in = ClassLoader.getSystemResourceAsStream("vellum-window/vellum-32.png")) {
+            img = in == null ? null : check(NativeImage.read(in.readNBytes(256 << 10)));
+        } catch (Exception e) {
+            img = null;
+        }
+        return register("logo", img != null ? img : rasterize(LoaderIcons.loaderGrid("vellum")));
+    }
+
+    public static Icon mod(net.fabricmc.loader.api.ModContainer mod) {
+        String id = mod.getMetadata().getId();
+        Icon found = CACHE.get("mod/" + id);
+        if (found != null) {
+            return found;
+        }
+        Path file = mod.getMetadata().getIconPath(64).flatMap(mod::findPath).orElse(null);
+        NativeImage img = file == null ? null : fromFile(file, 1 << 20);
+        return register("mod/" + id, img != null ? img : rasterize(LoaderIcons.packGrid(id)));
     }
 
     public static Icon pack(String id, String iconBase64) {

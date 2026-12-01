@@ -375,15 +375,26 @@ final class ModLoader {
                 vellum.deps.ModNode.builtin("fabricloader", VellumLoader.LOADER_VERSION).lenient());
     }
 
+    // Vellum has its own mod list and provides Mod Menu's API, so mods that ask for it are still satisfied.
+    static final String MOD_MENU = "modmenu";
+
     static List<Cand> resolve(List<Cand> all, String env, PrintStream log) {
         List<vellum.deps.ModNode> nodes = new ArrayList<>();
         Map<vellum.deps.ModNode, Cand> byNode = new java.util.IdentityHashMap<>();
+        List<vellum.deps.ModNode> provided = new ArrayList<>(builtins());
         for (Cand c : all) {
+            if (c.meta().getId().equals(MOD_MENU)) {
+                if (provided.stream().noneMatch(n -> n.id.equals(MOD_MENU))) {
+                    log.println("  Mod Menu is not loaded, Vellum's mod list replaces it");
+                    provided.add(vellum.deps.ModNode.builtin(MOD_MENU, c.meta().getVersion().getFriendlyString()).lenient());
+                }
+                continue;
+            }
             vellum.deps.ModNode n = vellum.deps.ModNode.from(c.meta(), c.label(), c.parent());
             nodes.add(n);
             byNode.put(n, c);
         }
-        vellum.deps.Resolution r = vellum.deps.Resolver.resolve(nodes, env, builtins());
+        vellum.deps.Resolution r = vellum.deps.Resolver.resolve(nodes, env, provided);
         for (vellum.deps.ModNode n : r.skipped()) {
             log.println("  mod " + n.id + " skipped for " + env);
         }

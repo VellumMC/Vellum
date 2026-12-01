@@ -29,7 +29,7 @@ final class UiHooks {
     static final ClassDesc GRAPHICS = ClassDesc.of("net.minecraft.client.gui.GuiGraphicsExtractor");
     static final ClassDesc ENTRY = ClassDesc.of("net.minecraft.client.gui.screens.multiplayer.ServerSelectionList$OnlineServerEntry");
     static final ClassDesc SCREEN = ClassDesc.of("net.minecraft.client.gui.screens.Screen");
-    static final ClassDesc BUTTON = ClassDesc.of("net.minecraft.client.gui.components.Button");
+    static final ClassDesc WIDGET = ClassDesc.of("net.minecraft.client.gui.components.AbstractWidget");
     static final ClassDesc LISTENER = ClassDesc.of("net.minecraft.client.gui.components.events.GuiEventListener");
     static final ClassDesc STATUS_PACKET = ClassDesc.of("net.minecraft.network.protocol.status.ClientboundStatusResponsePacket");
 
@@ -124,7 +124,7 @@ final class UiHooks {
             if (ce instanceof ReturnInstruction) {
                 cb.aload(0);
                 cb.aload(0);
-                cb.invokestatic(UI, "titleButton", MethodTypeDesc.of(BUTTON, SCREEN));
+                cb.invokestatic(UI, "titleWidget", MethodTypeDesc.of(WIDGET, SCREEN));
                 cb.invokevirtual(self, "addRenderableWidget", MethodTypeDesc.of(LISTENER, LISTENER));
                 cb.pop();
             }
