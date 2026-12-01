@@ -26,6 +26,7 @@ public final class ModsScreen extends Screen {
 
     final Screen parent;
     List<ModContainer> all = List.of();
+    List<ModContainer> libraries = List.of();
     final Map<String, Boolean> configurable = new HashMap<>();
     ModContainer selected;
     TileGrid<ModContainer> grid;
@@ -54,10 +55,15 @@ public final class ModsScreen extends Screen {
         };
     }
 
+    List<ModContainer> pool() {
+        return side == 4 ? libraries : all;
+    }
+
     @Override
     protected void init() {
         addRenderableWidget(new TabBar(parent, 0, width));
         all = ModList.installed(FabricLoader.getInstance().getAllMods());
+        libraries = ModList.libraries(FabricLoader.getInstance().getAllMods());
         int[] n = new int[4];
         for (int f = 0; f < 4; f++) {
             for (ModContainer m : all) {
@@ -66,7 +72,7 @@ public final class ModsScreen extends Screen {
                 }
             }
         }
-        chips = addRenderableWidget(new Chips(8, TOP, List.of("All " + n[0], "Client " + n[1], "Server " + n[2], "Has settings " + n[3]), i -> {
+        chips = addRenderableWidget(new Chips(8, TOP, List.of("All " + n[0], "Client " + n[1], "Server " + n[2], "Has settings " + n[3], "Libraries " + libraries.size()), i -> {
             side = i;
             fill();
         }));
@@ -101,7 +107,7 @@ public final class ModsScreen extends Screen {
 
     void fill() {
         String f = filter.strip().toLowerCase(Locale.ROOT);
-        List<ModContainer> shown = all.stream().filter(m -> fits(m, side) && (f.isEmpty()
+        List<ModContainer> shown = pool().stream().filter(m -> fits(m, side) && (f.isEmpty()
                 || m.getMetadata().getName().toLowerCase(Locale.ROOT).contains(f) || m.getMetadata().getId().toLowerCase(Locale.ROOT).contains(f))).toList();
         grid.fill(shown, m -> m.getMetadata().getName(), IconStore::mod);
     }

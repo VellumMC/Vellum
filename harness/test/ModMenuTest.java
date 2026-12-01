@@ -53,11 +53,15 @@ public class ModMenuTest {
             return null;
         });
         MixinTestSupport.run("libraries and children stay out of the list", () -> {
-            List<ModContainer> list = ModList.installed(List.of(container("lib", "Lib", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"library\"]}}"),
+            List<ModContainer> pool = List.of(container("lib", "Lib", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"library\"]}}"),
                     container("kid", "Kid", false, ",\"custom\":{\"modmenu\":{\"parent\":\"fabric-api\"}}"),
-                    container("api", "Fabric API", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"client\"]}}"),
-                    container("plain", "Plain", false)));
-            MixinTestSupport.eq("only real mods", List.of("api", "plain"), list.stream().map(m -> m.getMetadata().getId()).toList());
+                    container("fabric-api", "Fabric API", false), container("fabric-resource-loader-v1", "Fabric Resource Loader", false),
+                    container("cloth", "Cloth Config API", false), container("kotlin", "Some Kotlin Library", false),
+                    container("zoomify", "Zoomify", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"client\"]}}"),
+                    container("plain", "Plain", false), container("inner", "Inner Lib", true));
+            MixinTestSupport.eq("only real mods", List.of("plain", "zoomify"), ModList.installed(pool).stream().map(m -> m.getMetadata().getId()).toList());
+            MixinTestSupport.eq("the libraries are kept apart", List.of("cloth", "fabric-api", "fabric-resource-loader-v1", "kid", "kotlin", "lib"),
+                    ModList.libraries(pool).stream().map(m -> m.getMetadata().getId()).sorted().toList());
             return null;
         });
         MixinTestSupport.run("reload from the menu", () -> {
