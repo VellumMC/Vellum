@@ -347,7 +347,8 @@ public class InstallerTest {
         MixinTestSupport.eq("version id", id, v.get("id"));
         MixinTestSupport.eq("inheritsFrom", "26.3", v.get("inheritsFrom"));
         MixinTestSupport.eq("mainClass", "vellum.launch.ClientMain", v.get("mainClass"));
-        MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"),
+        MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "--add-opens=java.base/java.util=ALL-UNNAMED", "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"),
                 obj(v.get("arguments")).get("jvm"));
         MixinTestSupport.eq("one library", 1, arr(v.get("libraries")).size());
         Map<String, Object> lib = obj(arr(v.get("libraries")).get(0));
@@ -436,7 +437,8 @@ public class InstallerTest {
         MixinTestSupport.eq("order", 10L, c.get("order"));
         MixinTestSupport.eq("mcVersion", "26.3", c.get("mcVersion"));
         MixinTestSupport.eq("mainClass", "vellum.launch.ClientMain", c.get("mainClass"));
-        MixinTestSupport.eq("+jvmArgs", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"), c.get("+jvmArgs"));
+        MixinTestSupport.eq("+jvmArgs", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "--add-opens=java.base/java.util=ALL-UNNAMED", "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"), c.get("+jvmArgs"));
         Map<String, Object> lib = obj(arr(c.get("libraries")).get(0));
         MixinTestSupport.eq("library name", "net.vellum:vellum-client:1.1.0", lib.get("name"));
         MixinTestSupport.eq("MMC-hint", "local", lib.get("MMC-hint"));
@@ -1177,7 +1179,8 @@ public class InstallerTest {
             MixinTestSupport.eq("library url is the release url", art.url(), artifact.get("url"));
             MixinTestSupport.eq("library sha1", hex("SHA-1", clientJar("1.1.0")), artifact.get("sha1"));
             MixinTestSupport.eq("main class", "vellum.launch.ClientMain", c.get("mainClass"));
-            MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"), c.get("+jvmArgs"));
+            MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "--add-opens=java.base/java.util=ALL-UNNAMED", "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"), c.get("+jvmArgs"));
         }
         MixinTestSupport.eq("recommended per minecraft version", 2L, vs.stream().filter(o -> Boolean.TRUE.equals(obj(o).get("recommended"))).count());
         MixinTestSupport.check("report names the files", sr.text().contains(idx.toString()));

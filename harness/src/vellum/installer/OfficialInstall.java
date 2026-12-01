@@ -14,7 +14,10 @@ import java.util.Map;
 
 public final class OfficialInstall {
     public static final String PROFILE_NAME = "Vellum";
-    public static final List<String> JVM_ARGS = List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED");
+    // Unloading the old game on a mod reload reflects into these packages.
+    public static final List<String> JVM_ARGS = List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED",
+            "--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED",
+            "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED");
 
     private OfficialInstall() {
     }

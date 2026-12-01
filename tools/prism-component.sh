@@ -18,7 +18,7 @@ cat <<E
   "order": 10,
   "mcVersion": "$MC",
   "mainClass": "vellum.launch.ClientMain",
-  "+jvmArgs": ["-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"],
+  "+jvmArgs": ["-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED", "--add-opens=java.base/java.util=ALL-UNNAMED", "--add-opens=java.base/java.util.concurrent=ALL-UNNAMED"],
   "libraries": [
     {
       "name": "net.vellum:vellum-client:$V",

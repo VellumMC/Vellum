@@ -164,7 +164,9 @@ public class ClientLoop {
                     continue;
                 }
                 for (Field f : task.getClass().getDeclaredFields()) {
-                    f.setAccessible(true);
+                    if (!f.trySetAccessible()) {
+                        continue;
+                    }
                     Object v = f.get(task);
                     if (v == null) {
                         continue;
@@ -432,6 +434,11 @@ public class ClientLoop {
             }
             shutDownCaptured(group);
             BootLoop.runHooks();
+            if (ended) {
+                // Nothing has to be unloaded when the player quits, so leave at once with the game's own exit code.
+                ERR.println("finished");
+                System.exit(BootLoop.exitCode == Integer.MIN_VALUE ? 0 : BootLoop.exitCode);
+            }
             Thread.sleep(500);
             Thread[] left = new Thread[group.activeCount() + 8];
             int n = group.enumerate(left);
@@ -487,9 +494,6 @@ public class ClientLoop {
                 Files.deleteIfExists(f);
                 ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class).dumpHeap(f.toString(), true);
                 ERR.println("heap dumped to " + f.toAbsolutePath());
-            }
-            if (ended) {
-                break;
             }
         }
         ERR.println("finished");
