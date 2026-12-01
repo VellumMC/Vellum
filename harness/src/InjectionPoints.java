@@ -194,6 +194,8 @@ final class InjectionPoints {
         };
     }
 
+    private static final java.util.Set<String> TRAILING = java.util.Set.of("HEAD", "CTOR_HEAD", "INVOKE_ASSIGN", "STORE");
+
     private static final class Scan {
         final WeaveContext ctx;
         final MixinSpec.Handler h;
@@ -201,6 +203,7 @@ final class InjectionPoints {
         final CodeModel code;
         final List<CodeElement> els;
         final int[] ins;
+        final int start;
 
         Scan(WeaveContext ctx, MixinSpec.Handler h, MixinSpec.TargetMethod target, CodeModel code) {
             this.ctx = ctx;
@@ -211,6 +214,7 @@ final class InjectionPoints {
             int n = 0;
             int[] tmp = new int[els.size()];
             int from = Sugar.prologueEnd(els);
+            this.start = from;
             for (int i = from; i < els.size(); i++) {
                 if (els.get(i) instanceof Instruction) {
                     tmp[n++] = i;
@@ -301,6 +305,10 @@ final class InjectionPoints {
             }
             if (idx < 0 || idx >= ins.length) {
                 throw ctx.error(h, "shift of " + describe(at) + " leaves the method body");
+            }
+            // These points follow an instruction. A loop may begin right there, and code added past its label would run on every pass.
+            if (at.shift().equals("NONE") && TRAILING.contains(at.value())) {
+                return idx == 0 ? start : ins[idx - 1] + 1;
             }
             return ins[idx];
         }
