@@ -46,6 +46,12 @@ final class ModLoader {
             return modId;
         }
 
+        // Mods that fetch part of themselves at start-up add it to their class path, finding this method by reflection.
+        @Override
+        public void addURL(URL url) {
+            super.addURL(url);
+        }
+
         vellum.link.LinkContext linkContext() {
             for (ClassLoader c = getParent(); c != null; c = c.getParent()) {
                 if (c instanceof vellum.link.LinkOwner o) {
@@ -629,17 +635,18 @@ final class ModLoader {
         }
     }
 
-    // Client entrypoints run once the user is known and before the options are read, so mods see both as under Fabric.
+    // Client entrypoints run once the user is known, and just before the thread lookup where Fabric API locks the registries
+    // and before the options are read.
     static byte[] hookClientInit(byte[] bytes) {
         java.lang.classfile.ClassFile cf = java.lang.classfile.ClassFile.of();
         return cf.transformClass(cf.parse(bytes), java.lang.classfile.ClassTransform.transformingMethodBodies(
                 m -> m.methodName().equalsString("<init>"), (cb, ce) -> {
-                    cb.with(ce);
-                    if (ce instanceof java.lang.classfile.instruction.FieldInstruction f && f.opcode() == java.lang.classfile.Opcode.PUTFIELD
-                            && f.name().equalsString("gameThread") && f.owner().asInternalName().equals("net/minecraft/client/Minecraft")) {
+                    if (ce instanceof java.lang.classfile.instruction.InvokeInstruction i && i.name().equalsString("currentThread")
+                            && i.owner().asInternalName().equals("java/lang/Thread")) {
                         cb.invokestatic(java.lang.constant.ClassDesc.of("BootLoop"), "clientInit",
                                 java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void));
                     }
+                    cb.with(ce);
                 }));
     }
 
@@ -666,6 +673,7 @@ final class ModLoader {
             loader.invokeEntrypoints(key, type, call);
         } catch (Throwable t) {
             log.println("  ENTRYPOINT FAILED " + key + ": " + t.getMessage() + " / " + root(t));
+            t.printStackTrace(log);
         }
     }
 
