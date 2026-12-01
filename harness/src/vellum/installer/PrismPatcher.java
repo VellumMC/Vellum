@@ -105,6 +105,26 @@ public final class PrismPatcher {
     }
 
     public static Status classify(byte[] data) {
+        return ElfFile.isElf(data) ? classifyElf(data) : classifyLiterals(data);
+    }
+
+    private static Status classifyElf(byte[] data) {
+        if (PrismInject.injected(data)) {
+            return new Status(State.PATCHED, "Patched", List.of());
+        }
+        Status literals = classifyLiterals(data);
+        if (literals.state() == State.PATCHED || literals.state() == State.OUTDATED) {
+            return new Status(State.OUTDATED, "Patched (older version), update available", literals.details());
+        }
+        try {
+            PrismInject.plan(data);
+            return new Status(State.UNPATCHED, "Not patched", literals.details());
+        } catch (IOException e) {
+            return new Status(State.UNSUPPORTED, "Cannot patch: " + e.getMessage(), literals.details());
+        }
+    }
+
+    private static Status classifyLiterals(byte[] data) {
         Status st = analyze(data, PrismPatchSet.standard());
         if (st.state() == State.UNSUPPORTED || st.state() == State.PARTIAL) {
             Status old = analyze(data, PrismPatchSet.legacy());
@@ -198,7 +218,6 @@ public final class PrismPatcher {
 
     public static Result patch(Path file, String installerVersion) throws IOException {
         byte[] data = read(file);
-        List<PrismPatchSet.Target> targets = PrismPatchSet.standard();
         Status st = classify(data);
         List<String> lines = new ArrayList<>();
         Path backup = backupOf(file);
@@ -231,26 +250,8 @@ public final class PrismPatcher {
                 throw new IOException("The backup " + backup + " does not match its record, it was changed. Nothing was changed.");
             }
         }
-        byte[] out = data.clone();
         List<Object> applied = new ArrayList<>();
-        for (PrismPatchSet.Target t : targets) {
-            List<Integer> pos = find(data, t.old());
-            if (pos.size() != t.expected()) {
-                lines.add("Skipped " + t.label() + ": found " + pos.size() + " of " + t.oldText() + ", expected " + t.expected());
-                continue;
-            }
-            for (int p : pos) {
-                byte[] pad = padded(t);
-                System.arraycopy(pad, 0, out, p, pad.length);
-                Map<String, Object> a = new LinkedHashMap<>();
-                a.put("label", t.label());
-                a.put("old", t.oldText());
-                a.put("new", t.newText());
-                a.put("offset", (long) p);
-                applied.add(a);
-            }
-            lines.add("Patched " + t.label() + ": " + t.oldText() + " to " + t.newText());
-        }
+        byte[] out = build(data, lines, applied);
         String patchedSha = sha256(out);
         boolean wroteBackup = false;
         try {
@@ -291,6 +292,43 @@ public final class PrismPatcher {
         return new Result(file, backup, rec, true, lines);
     }
 
+    private static byte[] build(byte[] original, List<String> lines, List<Object> applied) throws IOException {
+        // A Linux program gets Vellum added beside LiteLoader; elsewhere Vellum still takes LiteLoader's place.
+        boolean elf = ElfFile.isElf(original);
+        byte[] out = original.clone();
+        for (PrismPatchSet.Target t : PrismPatchSet.standard()) {
+            if (elf && !t.wide()) {
+                continue;
+            }
+            List<Integer> pos = find(original, t.old());
+            if (pos.size() != t.expected()) {
+                lines.add("Skipped " + t.label() + ": found " + pos.size() + " of " + t.oldText() + ", expected " + t.expected());
+                continue;
+            }
+            for (int p : pos) {
+                byte[] pad = padded(t);
+                System.arraycopy(pad, 0, out, p, pad.length);
+                Map<String, Object> a = new LinkedHashMap<>();
+                a.put("label", t.label());
+                a.put("old", t.oldText());
+                a.put("new", t.newText());
+                a.put("offset", (long) p);
+                applied.add(a);
+            }
+            lines.add("Patched " + t.label() + ": " + t.oldText() + " to " + t.newText());
+        }
+        if (elf) {
+            int at = out.length;
+            out = PrismInject.apply(out);
+            Map<String, Object> a = new LinkedHashMap<>();
+            a.put("label", "loader injection");
+            a.put("offset", (long) at);
+            applied.add(a);
+            lines.add("Added Vellum as its own mod loader, next to the ones Prism has");
+        }
+        return out;
+    }
+
     static Result upgrade(Path file, byte[] data, String installerVersion) throws IOException {
         Path backup = backupOf(file);
         Path rec = recordOf(file);
@@ -309,26 +347,8 @@ public final class PrismPatcher {
         }
         checkWritable(file);
         List<String> lines = new ArrayList<>();
-        byte[] out = original.clone();
         List<Object> applied = new ArrayList<>();
-        for (PrismPatchSet.Target t : PrismPatchSet.standard()) {
-            List<Integer> pos = find(original, t.old());
-            if (pos.size() != t.expected()) {
-                lines.add("Skipped " + t.label() + ": found " + pos.size() + " of " + t.oldText() + ", expected " + t.expected());
-                continue;
-            }
-            for (int p : pos) {
-                byte[] pad = padded(t);
-                System.arraycopy(pad, 0, out, p, pad.length);
-                Map<String, Object> a = new LinkedHashMap<>();
-                a.put("label", t.label());
-                a.put("old", t.oldText());
-                a.put("new", t.newText());
-                a.put("offset", (long) p);
-                applied.add(a);
-            }
-            lines.add("Patched " + t.label() + ": " + t.oldText() + " to " + t.newText());
-        }
+        byte[] out = build(original, lines, applied);
         String patchedSha = sha256(out);
         Map<String, Object> n = new LinkedHashMap<>();
         n.put("formatVersion", 1L);

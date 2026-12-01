@@ -1874,25 +1874,22 @@ public class InstallerTest {
         Path copy = fresh("real").resolve("prismlauncher");
         Files.copy(real, copy);
         byte[] before = Files.readAllBytes(copy);
-        PrismPatcher.patch(copy, "test");
+        PrismPatcher.Result result = PrismPatcher.patch(copy, "test");
         byte[] after = Files.readAllBytes(copy);
-        MixinTestSupport.eq("real binary length", before.length, after.length);
-        List<int[]> ranges = new ArrayList<>();
-        for (PrismPatchSet.Target t : PrismPatchSet.standard()) {
-            for (int p : PrismPatcher.find(before, t.old())) {
-                ranges.add(new int[]{p, p + t.old().length});
-            }
-        }
-        boolean ok = true;
-        for (int i : diffs(before, after)) {
-            boolean in = false;
-            for (int[] rg : ranges) {
-                in |= i >= rg[0] && i < rg[1];
-            }
-            ok &= in;
-        }
-        MixinTestSupport.check("real binary: every changed byte lies inside a literal", ok);
         MixinTestSupport.check("real binary: patched", PrismPatcher.status(copy).state() == PrismPatcher.State.PATCHED);
+        String latin = new String(after, StandardCharsets.ISO_8859_1);
+        MixinTestSupport.check("real binary: LiteLoader is left as it was", latin.contains("\0com.mumfrey.liteloader\0") && latin.contains("\0LiteLoader\0"));
+        MixinTestSupport.check("real binary: two segments are appended", after.length == ((before.length + 0xfff) & ~0xfff) + 0x2000
+                && result.lines().stream().anyMatch(l -> l.startsWith("Added Vellum as its own mod loader")));
+        fails("real binary: it is not injected twice", thrown(() -> vellum.installer.PrismInject.apply(after)), "already");
+        Path old = fresh("realold").resolve("prismlauncher");
+        legacyInstall(Files.write(old, before), before);
+        MixinTestSupport.check("real binary: the older patch is offered an update", PrismPatcher.status(old).state() == PrismPatcher.State.OUTDATED);
+        PrismPatcher.patch(old, "test");
+        MixinTestSupport.check("real binary: the update matches a fresh patch", java.util.Arrays.equals(after, Files.readAllBytes(old)));
+        byte[] changed = before.clone();
+        changed[0x7c3607] ^= 1;
+        fails("real binary: a different layout is refused", thrown(() -> vellum.installer.PrismInject.apply(changed)), "differs");
         PrismPatcher.restore(copy);
         MixinTestSupport.check("real binary: restore is byte identical", java.util.Arrays.equals(before, Files.readAllBytes(copy)));
     }

@@ -34,7 +34,7 @@ public final class PrismPatchSet {
         return s.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    public static final int CURRENT = 3;
+    public static final int CURRENT = 4;
     public static final String UID_PATTERN = "[a-zA-Z0-9-_]+(?:\\.[a-zA-Z0-9-_]+)*";
     public static final String UID_PATTERN_PATCHED = "[\\w/-]+(?:\\.[\\w/-]+)*(?:)(?:)(?:)()";
     public static final String SITE_UID = "//vellummc.github.io/m";
