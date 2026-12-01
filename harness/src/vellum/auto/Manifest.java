@@ -17,8 +17,13 @@ public record Manifest(String name, List<Entry> entries) {
     public record Entry(String name, String sha256, long size) {
     }
 
-    static final Pattern NAME = Pattern.compile("[A-Za-z0-9._+-]{1,120}\\.jar");
+    static final Pattern NAME = Pattern.compile("[A-Za-z0-9._+-]{1,120}\\.(jar|mrpack|zip)");
     static final Pattern HASH = Pattern.compile("[0-9a-f]{64}");
+
+    /** A modpack file a server sends instead of single mods. */
+    public static boolean isPack(String name) {
+        return name.endsWith(".mrpack") || name.endsWith(".zip");
+    }
 
     public static boolean validName(String n) {
         return n != null && NAME.matcher(n).matches() && !n.contains("..");
@@ -46,13 +51,20 @@ public record Manifest(String name, List<Entry> entries) {
     }
 
     public static Manifest scan(Path modsDir, String name) throws IOException {
+        return scan(modsDir, null, name);
+    }
+
+    /** Jars from modsDir, and modpack files from packDir when there is one. */
+    public static Manifest scan(Path modsDir, Path packDir, String name) throws IOException {
         List<Entry> entries = new ArrayList<>();
-        if (Files.isDirectory(modsDir)) {
-            try (var s = Files.list(modsDir)) {
-                for (Path p : s.filter(Files::isRegularFile).sorted().toList()) {
-                    String n = p.getFileName().toString();
-                    if (validName(n)) {
-                        entries.add(new Entry(n, sha256(p), Files.size(p)));
+        for (Path dir : packDir == null ? List.of(modsDir) : List.of(modsDir, packDir)) {
+            if (Files.isDirectory(dir)) {
+                try (var s = Files.list(dir)) {
+                    for (Path p : s.filter(Files::isRegularFile).sorted().toList()) {
+                        String n = p.getFileName().toString();
+                        if (validName(n) && isPack(n) == (dir == packDir)) {
+                            entries.add(new Entry(n, sha256(p), Files.size(p)));
+                        }
                     }
                 }
             }

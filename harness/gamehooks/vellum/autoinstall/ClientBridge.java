@@ -123,8 +123,11 @@ public final class ClientBridge {
 
     static boolean ask(Minecraft mc, String host, Installer.Plan plan) throws Exception {
         CompletableFuture<Boolean> answer = new CompletableFuture<>();
-        String text = plan.download().size() + " mods (" + (plan.bytes() >> 10) + " KB) will be downloaded from " + host
-                + " into a pack folder shared by servers that host the same pack, and " + plan.remove().size() + " of its old mods removed. Your own mods folder is not touched.";
+        boolean pack = plan.download().stream().anyMatch(e -> Manifest.isPack(e.name()));
+        String text = (pack ? "A modpack file (" : plan.download().size() + " mods (") + (plan.bytes() >> 10) + " KB) will be downloaded from " + host
+                + " into a pack folder shared by servers that host the same pack. Your own mods folder is not touched.\n\n"
+                + "Mods run with full access to your computer. Only continue if you trust whoever runs this server"
+                + (pack ? "; files that are not on Modrinth come straight from them." : ".");
         mc.execute(() -> mc.setScreenAndShow(new ConfirmScreen(answer::complete, Component.literal("Install mods from " + host + "?"),
                 Component.literal(text), Component.literal("Install"), Component.literal("Cancel"))));
         boolean yes = answer.get(120, TimeUnit.SECONDS);

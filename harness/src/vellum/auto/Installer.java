@@ -94,7 +94,8 @@ public final class Installer {
         List<String> keep = new ArrayList<>();
         for (Manifest.Entry e : wanted.entries()) {
             keep.add(e.name());
-            if (!e.sha256().equals(have.get(e.name())) || !Files.isRegularFile(mods.resolve(e.name()))) {
+            Path at = Manifest.isPack(e.name()) ? profile.resolve("source").resolve(e.name()) : mods.resolve(e.name());
+            if (!e.sha256().equals(have.get(e.name())) || !Files.isRegularFile(at)) {
                 download.add(e);
             }
         }
@@ -123,12 +124,22 @@ public final class Installer {
             }
             Path part = tmp.resolve(e.sha256() + ".part");
             Files.write(part, data);
-            Files.move(part, mods.resolve(e.name()), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Path to = Manifest.isPack(e.name()) ? profile.resolve("source").resolve(e.name()) : mods.resolve(e.name());
+            Files.createDirectories(to.getParent());
+            Files.move(part, to, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            if (Manifest.isPack(e.name())) {
+                importPack(profile, to, progress);
+            }
             state.put(e.name(), e.sha256());
             bytes += data.length;
         }
         for (String n : plan.remove()) {
-            Files.deleteIfExists(mods.resolve(n));
+            if (Manifest.isPack(n)) {
+                vellum.pack.PackImport.clear(profile);
+                Files.deleteIfExists(profile.resolve("source").resolve(n));
+            } else {
+                Files.deleteIfExists(mods.resolve(n));
+            }
             state.remove(n);
         }
         StringBuilder sb = new StringBuilder("{\"manifest\":\"").append(plan.manifest().hash()).append("\",\"files\":{");
@@ -139,6 +150,15 @@ public final class Installer {
         }
         Files.writeString(profile.resolve("installed.json"), sb.append("}}").toString(), StandardCharsets.UTF_8);
         return new Result(plan.download().size(), plan.remove().size(), bytes);
+    }
+
+    static void importPack(Path profile, Path file, Consumer<String> progress) throws IOException {
+        vellum.pack.PackImport.clear(profile);
+        vellum.pack.PackImport.Result r = vellum.pack.PackImport.importFile(file, profile.getParent(), profile.getFileName().toString(),
+                (message, fraction) -> progress.accept(message), new java.util.concurrent.atomic.AtomicBoolean());
+        for (String note : r.notes()) {
+            progress.accept(note);
+        }
     }
 
     public static String installedManifest(Path profile) {

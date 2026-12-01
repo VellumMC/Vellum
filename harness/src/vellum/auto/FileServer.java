@@ -12,12 +12,18 @@ import java.util.concurrent.Executors;
 
 public final class FileServer implements AutoCloseable {
     private final Path modsDir;
+    private final Path packDir;
     private final String name;
     private HttpServer server;
     private ExecutorService pool;
 
     public FileServer(Path modsDir, String name) {
+        this(modsDir, null, name);
+    }
+
+    public FileServer(Path modsDir, Path packDir, String name) {
         this.modsDir = modsDir;
+        this.packDir = packDir;
         this.name = name;
     }
 
@@ -26,7 +32,7 @@ public final class FileServer implements AutoCloseable {
     }
 
     public Manifest manifest() throws IOException {
-        return Manifest.scan(modsDir, name);
+        return Manifest.scan(modsDir, packDir, name);
     }
 
     public int start(int port) throws IOException {
@@ -63,7 +69,7 @@ public final class FileServer implements AutoCloseable {
             if (hash.matches("[0-9a-f]{64}")) {
                 for (Manifest.Entry e : manifest().entries()) {
                     if (e.sha256().equals(hash)) {
-                        found = modsDir.resolve(e.name());
+                        found = (Manifest.isPack(e.name()) ? packDir : modsDir).resolve(e.name());
                     }
                 }
             }

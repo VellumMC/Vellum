@@ -43,11 +43,11 @@ public final class ServerBridge {
         if (!CONFIG.serverEnabled()) {
             return;
         }
-        files = new FileServer(Path.of("vellum/modpack/mods"), CONFIG.serverName());
+        files = new FileServer(Path.of("vellum/modpack/mods"), Path.of("vellum/modpack"), CONFIG.serverName());
         try {
             int port = files.start(CONFIG.serverPort());
             Lifecycle.register(files);
-            Payloads.log("serving " + files.manifest().entries().size() + " mods on port " + port + (CONFIG.serverRequired() ? " (required)" : ""));
+            Payloads.log("serving " + files.manifest().entries().size() + " files on port " + port + (CONFIG.serverRequired() ? " (required)" : ""));
         } catch (java.io.IOException e) {
             Payloads.log("could not start the file server: " + e);
             files = null;
