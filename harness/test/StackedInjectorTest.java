@@ -78,6 +78,7 @@ public class StackedInjectorTest {
             import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
             import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
             import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+            import com.llamalad7.mixinextras.injector.ModifyReceiver;
             import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
             import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
             import com.llamalad7.mixinextras.expression.Definition;
@@ -140,6 +141,35 @@ public class StackedInjectorTest {
             java.util.function.Consumer<Object> sink = (java.util.function.Consumer<Object>) t;
             sink.accept("a");
             MixinTestSupport.eq("the handler runs once", "a", w.get(null, "seen"));
+            return null;
+        });
+        MixinTestSupport.run("a changed receiver", () -> {
+            var w = weave(Map.of("demo.A", """
+                    @ModifyReceiver(method = "build", at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
+                    private List<String> elsewhere(List<String> list, Object added) {
+                        Target.seen = "kept " + added + " from " + list;
+                        return new ArrayList<>();
+                    }
+                    """));
+            MixinTestSupport.eq("the call goes to the new receiver", "[vanilla]", w.call(w.newInstance(), "build"));
+            MixinTestSupport.eq("the handler saw the call", "kept end from [vanilla]", w.get(null, "seen"));
+            return null;
+        });
+        MixinTestSupport.run("an injector Vellum does not know is reported", () -> {
+            var err = System.err;
+            var captured = new java.io.ByteArrayOutputStream();
+            System.setErr(new java.io.PrintStream(captured, true));
+            try {
+                var sources = new java.util.LinkedHashMap<String, String>();
+                sources.put("demo.Target", TARGET);
+                sources.put("demo.Custom", "package demo; public @interface Custom { String method(); }");
+                sources.put("demo.A", HEADER + "@Mixin(Target.class)\npublic class A { @Custom(method = \"build\") private void later() { } }\n");
+                InjectKitTest.weave(sources, "demo.Target", "demo.A");
+            } finally {
+                System.setErr(err);
+            }
+            MixinTestSupport.check("the log names the mixin and the annotation",
+                    captured.toString().contains("A#later uses demo.Custom, which Vellum does not support yet"));
             return null;
         });
         MixinTestSupport.run("instanceof through ModifyConstant", () -> {

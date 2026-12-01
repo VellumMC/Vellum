@@ -47,9 +47,12 @@ final class MixinSpec {
     static final String WRAP_WITH_CONDITION = "Lcom/llamalad7/mixinextras/injector/WrapWithCondition;";
     static final String WRAP_WITH_CONDITION_V2 = "Lcom/llamalad7/mixinextras/injector/v2/WrapWithCondition;";
     static final String WRAP_METHOD = "Lcom/llamalad7/mixinextras/injector/wrapmethod/WrapMethod;";
+    static final String MODIFY_RECEIVER = "Lcom/llamalad7/mixinextras/injector/ModifyReceiver;";
+    static final String EXPRESSIONS = "Lcom/llamalad7/mixinextras/expression/";
 
     static final Set<String> INJECTORS = Set.of(INJECT, REDIRECT, MODIFY_ARG, MODIFY_ARGS, MODIFY_VARIABLE, MODIFY_CONSTANT,
-            WRAP_OPERATION, MODIFY_EXPRESSION_VALUE, MODIFY_RETURN_VALUE, WRAP_WITH_CONDITION, WRAP_WITH_CONDITION_V2, WRAP_METHOD);
+            WRAP_OPERATION, MODIFY_EXPRESSION_VALUE, MODIFY_RETURN_VALUE, WRAP_WITH_CONDITION, WRAP_WITH_CONDITION_V2, WRAP_METHOD,
+            MODIFY_RECEIVER);
 
     record At(String id, String value, String target, int ordinal, String shift, int by, int opcode, List<String> args, String selector) {
         At(String id, String value, String target, int ordinal, String shift, int by, int opcode, List<String> args) {
@@ -241,6 +244,12 @@ final class MixinSpec {
             for (Annotation a : annotations(m)) {
                 String descriptor = a.className().stringValue();
                 if (!INJECTORS.contains(descriptor)) {
+                    // Anything else that names a target method is an injector from a newer library or the mod itself.
+                    if (element(a, "method") != null && !descriptor.startsWith(EXPRESSIONS)) {
+                        System.err.println("  mixin: [" + modId + "] " + info.simpleName() + "#" + m.methodName().stringValue() + " uses "
+                                + descriptor.substring(1, descriptor.length() - 1).replace('/', '.')
+                                + ", which Vellum does not support yet, so it does nothing");
+                    }
                     continue;
                 }
                 String key = m.methodName().stringValue() + m.methodType().stringValue();

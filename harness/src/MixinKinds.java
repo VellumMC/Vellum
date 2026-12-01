@@ -7,7 +7,7 @@ final class MixinKinds {
     }
 
     static final List<String> NAMES = List.of("InjectKind", "RedirectKind", "ModifyArgKind", "ModifyArgsKind", "ModifyVariableKind",
-            "ModifyConstantKind", "WrapOperationKind", "ModifyExpressionValueKind", "ModifyReturnValueKind", "WrapWithConditionKind",
+            "ModifyConstantKind", "ModifyReceiverKind", "WrapOperationKind", "ModifyExpressionValueKind", "ModifyReturnValueKind", "WrapWithConditionKind",
             "WrapMethodKind");
 
     private static List<InjectionKind> cached;
