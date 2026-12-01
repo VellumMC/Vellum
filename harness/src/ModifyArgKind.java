@@ -14,7 +14,7 @@ import java.util.Map;
 final class ModifyArgKind implements InjectionKind {
     @Override
     public int phase() {
-        return 11;
+        return 12;
     }
 
     @Override

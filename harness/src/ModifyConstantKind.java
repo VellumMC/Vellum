@@ -7,6 +7,7 @@ import java.lang.classfile.CodeTransform;
 import java.lang.classfile.Opcode;
 import java.lang.classfile.instruction.BranchInstruction;
 import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDesc;
 import java.lang.constant.ConstantDescs;
@@ -19,7 +20,7 @@ import java.util.Set;
 final class ModifyConstantKind implements InjectionKind {
     @Override
     public int phase() {
-        return 13;
+        return 14;
     }
 
     @Override
@@ -27,7 +28,7 @@ final class ModifyConstantKind implements InjectionKind {
         return annotationDescriptor.equals(MixinSpec.MODIFY_CONSTANT);
     }
 
-    record Spec(Object value, boolean isNull, Set<String> zeroConditions) {
+    record Spec(Object value, boolean isNull, Set<String> zeroConditions, int ordinal) {
     }
 
     static Spec spec(Annotation c) {
@@ -49,7 +50,8 @@ final class ModifyConstantKind implements InjectionKind {
         } else if (MixinSpec.element(c, "classValue") instanceof AnnotationValue.OfClass cl) {
             value = cl.classSymbol();
         }
-        return new Spec(value, MixinSpec.bool(MixinSpec.element(c, "nullValue"), false), Set.copyOf(conditions));
+        return new Spec(value, MixinSpec.bool(MixinSpec.element(c, "nullValue"), false), Set.copyOf(conditions),
+                MixinSpec.integer(MixinSpec.element(c, "ordinal"), -1));
     }
 
     static List<Spec> specs(MixinSpec.Handler h) {
@@ -67,6 +69,18 @@ final class ModifyConstantKind implements InjectionKind {
             return x.intValue() == y.intValue();
         }
         return a != null && a.equals(b);
+    }
+
+    static boolean matches(Spec s, CodeElement e) {
+        if (e instanceof ConstantInstruction ci) {
+            ConstantDesc v = ci.constantValue();
+            return (s.isNull() && v == ConstantDescs.NULL) || (s.value() != null && same(s.value(), v));
+        }
+        if (e instanceof TypeCheckInstruction t) {
+            return t.opcode() == Opcode.INSTANCEOF && t.type().asSymbol().equals(s.value());
+        }
+        return e instanceof BranchInstruction bi && compareOpcode(bi.opcode()) != null && s.value() instanceof Integer n && n == 0
+                && s.zeroConditions().stream().anyMatch(conditions(bi.opcode())::contains);
     }
 
     static ClassDesc typeOf(ConstantDesc v) {
@@ -125,22 +139,22 @@ final class ModifyConstantKind implements InjectionKind {
             ClassDesc handlerType = h.method().methodTypeSymbol().parameterType(0);
             int before = Counting.count(ctx, h);
             int[] r = CallSites.range(code, h.slices());
+            int[] seen = new int[specs.size()];
             for (int i = r[0]; i < r[1]; i++) {
                 CodeElement e = els.get(i);
                 boolean hit = false;
-                if (e instanceof ConstantInstruction ci) {
-                    ConstantDesc v = ci.constantValue();
-                    if (specs.isEmpty()) {
+                if (specs.isEmpty()) {
+                    if (e instanceof ConstantInstruction ci) {
+                        ConstantDesc v = ci.constantValue();
                         hit = typeOf(v).equals(handlerType) || (v instanceof Integer && isIntLike(handlerType));
-                    } else {
-                        for (Spec s : specs) {
-                            hit |= (s.isNull() && v == ConstantDescs.NULL) || (s.value() != null && same(s.value(), v));
-                        }
                     }
-                } else if (e instanceof BranchInstruction bi && compareOpcode(bi.opcode()) != null) {
-                    for (Spec s : specs) {
-                        hit |= s.value() instanceof Integer n && n == 0
-                                && s.zeroConditions().stream().anyMatch(conditions(bi.opcode())::contains);
+                } else {
+                    for (int n = 0; n < specs.size(); n++) {
+                        Spec s = specs.get(n);
+                        if (matches(s, e)) {
+                            hit |= s.ordinal() < 0 || s.ordinal() == seen[n];
+                            seen[n]++;
+                        }
                     }
                 }
                 if (hit) {
@@ -176,6 +190,11 @@ final class ModifyConstantKind implements InjectionKind {
                     InsnOps.invokeHandler(cb, hs.get(k), target, List.of(ConstantDescs.CD_int), plans.get(i).get(k));
                 }
                 cb.branch(compareOpcode(bi.opcode()), bi.target());
+            } else if (ce instanceof TypeCheckInstruction t) {
+                cb.ldc(t.type().asSymbol());
+                for (int k = 0; k < hs.size(); k++) {
+                    InsnOps.invokeHandler(cb, hs.get(k), target, List.of(ConstantDescs.CD_Object, ConstantDescs.CD_Class), plans.get(i).get(k));
+                }
             } else {
                 cb.with(ce);
             }

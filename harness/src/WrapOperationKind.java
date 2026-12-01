@@ -3,6 +3,7 @@ import java.lang.classfile.CodeElement;
 import java.lang.classfile.CodeModel;
 import java.lang.classfile.CodeTransform;
 import java.lang.classfile.instruction.BranchInstruction;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ final class WrapOperationKind implements InjectionKind {
     }
 
     record Synth(String name, OperationSupport.Info info, MixinSpec.TargetMethod target, MixinSpec.Handler handler, String inner,
-                 boolean innerIsLink, List<ClassDesc> extras, int extraFrom, int extraTo) {
+                 boolean innerIsLink, List<ClassDesc> extras, int extraFrom, int extraTo, List<ClassDesc> captured) {
     }
 
     @Override
@@ -38,6 +39,7 @@ final class WrapOperationKind implements InjectionKind {
         Sugar.Session session = Sugar.session(ctx, target, code);
         Map<Integer, List<Sugar.Plan>> plans = new HashMap<>();
         Map<Integer, List<ClassDesc>> extras = new HashMap<>();
+        Map<Integer, List<ClassDesc>> captured = new HashMap<>();
         for (MixinSpec.Handler h : handlers) {
             for (MixinSpec.At at : h.ats()) {
                 List<Integer> found = CallSites.find(code, h, at);
@@ -85,12 +87,26 @@ final class WrapOperationKind implements InjectionKind {
             }
             plans.put(idx, sitePlans);
             extras.put(idx, siteExtras);
+            // A wrapped redirect: the operation keeps the redirect's sugar to itself, the wrapper sees only the call's arguments.
+            List<ClassDesc> kept = List.of();
+            if (OperationSupport.viaThis(info, target.owner()) && info.element() instanceof InvokeInstruction call) {
+                kept = redirectSugar(ctx, call);
+                if (!kept.isEmpty()) {
+                    if (hs.size() > 1) {
+                        throw ctx.error(hs.get(1), "cannot stack two wrappers on a redirect that uses @Local or @Share");
+                    }
+                    info = new OperationSupport.Info(info.index(), info.operands().subList(0, info.operands().size() - kept.size()),
+                            info.result(), info.element(), info.drop(), info.negate(), info.prefix());
+                    infos.put(idx, info);
+                }
+            }
+            captured.put(idx, kept);
             String inner = prefix + synths.size();
-            synths.add(new Synth(inner, info, target, null, null, false, List.of(), 0, 0));
+            synths.add(new Synth(inner, info, target, null, null, false, List.of(), 0, 0, kept));
             boolean innerIsLink = false;
             for (int k = 0; k < hs.size() - 1; k++) {
                 String link = prefix + synths.size();
-                synths.add(new Synth(link, info, target, hs.get(k), inner, innerIsLink, siteExtras, from[k], to[k]));
+                synths.add(new Synth(link, info, target, hs.get(k), inner, innerIsLink, siteExtras, from[k], to[k], List.of()));
                 inner = link;
                 innerIsLink = true;
             }
@@ -111,6 +127,8 @@ final class WrapOperationKind implements InjectionKind {
             OperationSupport.Info info = infos.get(i);
             MixinSpec.Handler h = hs.get(hs.size() - 1);
             List<Sugar.Plan> sitePlans = plans.get(i);
+            List<ClassDesc> kept = captured.get(i);
+            int[] keptSlots = InsnOps.spill(cb, kept);
             if (outerIsLink.get(i)) {
                 OperationSupport.pushLink(cb, target, outerOperation.get(i), extras.get(i), () -> {
                     for (int k = 0; k < sitePlans.size() - 1; k++) {
@@ -119,8 +137,7 @@ final class WrapOperationKind implements InjectionKind {
                 });
             } else {
                 if (OperationSupport.viaThis(info, target.owner())) {
-                    OperationSupport.pushOperation(cb, target.owner(), outerOperation.get(i), true, List.of(), () -> {
-                    });
+                    OperationSupport.pushOperation(cb, target.owner(), outerOperation.get(i), true, kept, () -> InsnOps.reload(cb, kept, keptSlots));
                 } else {
                     OperationSupport.pushOperation(cb, target.owner(), outerOperation.get(i), false);
                 }
@@ -149,6 +166,15 @@ final class WrapOperationKind implements InjectionKind {
         });
     }
 
+    private static List<ClassDesc> redirectSugar(WeaveContext ctx, InvokeInstruction call) {
+        for (MixinSpec.Handler r : ctx.handlers()) {
+            if (r.annotation().equals(MixinSpec.REDIRECT) && call.name().equalsString(r.newName())) {
+                return OperationSupport.sugarTypes(r);
+            }
+        }
+        return List.of();
+    }
+
     @Override
     @SuppressWarnings("unchecked")
     public void addMembers(WeaveContext ctx, ClassBuilder cb, List<MixinSpec.Handler> handlers) {
@@ -156,7 +182,7 @@ final class WrapOperationKind implements InjectionKind {
         if (synths != null) {
             for (Synth s : synths) {
                 if (s.handler() == null) {
-                    OperationSupport.defineSiteMethod(cb, s.name(), s.info(), ctx.targetDesc);
+                    OperationSupport.defineSiteMethod(cb, s.name(), s.info(), ctx.targetDesc, s.captured());
                 } else {
                     OperationSupport.defineLinkMethod(cb, s.name(), s.target(), s.handler(), s.info(), s.inner(), s.innerIsLink(), s.extras(),
                             s.extraFrom(), s.extraTo());

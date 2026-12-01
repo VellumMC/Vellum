@@ -163,6 +163,9 @@ final class OperationSupport {
 
     static Info describeValue(List<CodeElement> els, int idx) {
         CodeElement e = els.get(idx);
+        if (e instanceof java.lang.classfile.instruction.InvokeDynamicInstruction d) {
+            return new Info(idx, d.typeSymbol().parameterList(), d.typeSymbol().returnType(), e, Set.of());
+        }
         if (e instanceof LoadInstruction l) {
             return new Info(idx, List.of(), descOf(l.typeKind()), e, Set.of());
         }
@@ -287,8 +290,9 @@ final class OperationSupport {
                 && inv.name().stringValue().startsWith("vellum$");
     }
 
-    static void defineSiteMethod(ClassBuilder cb, String name, Info info, ClassDesc self) {
-        MethodTypeDesc type = MethodTypeDesc.of(ConstantDescs.CD_Object, ConstantDescs.CD_Object.arrayType());
+    // "captured" are values the site passes on top of the operation's own arguments, such as a redirect handler's sugar.
+    static void defineSiteMethod(ClassBuilder cb, String name, Info info, ClassDesc self, List<ClassDesc> captured) {
+        MethodTypeDesc type = implType(captured);
         boolean viaThis = viaThis(info, self);
         int flags = AccessFlag.PRIVATE.mask() | (viaThis ? 0 : AccessFlag.STATIC.mask()) | AccessFlag.SYNTHETIC.mask();
         cb.withMethod(name, type, flags, mb -> mb.withCode(code -> {
@@ -301,8 +305,14 @@ final class OperationSupport {
             if (viaThis) {
                 code.aload(0);
             }
+            int[] capturedSlots = new int[captured.size()];
+            int array = viaThis ? 1 : 0;
+            for (int i = 0; i < captured.size(); i++) {
+                capturedSlots[i] = array;
+                array += TypeKind.from(captured.get(i)).slotSize();
+            }
             for (int i = viaThis ? 1 : 0; i < info.operands().size(); i++) {
-                code.aload(viaThis ? 1 : 0);
+                code.aload(array);
                 code.loadConstant(viaThis ? i - 1 : i);
                 code.aaload();
                 InsnOps.unbox(code, info.operands().get(i));
@@ -310,6 +320,7 @@ final class OperationSupport {
                     code.checkcast(self);
                 }
             }
+            InsnOps.reload(code, captured, capturedSlots);
             if (e instanceof InvokeInstruction inv) {
                 code.invoke(inv.opcode(), inv.owner().asSymbol(), inv.name().stringValue(), inv.typeSymbol(), inv.isInterface());
                 if (inv.name().equalsString("<init>")) {

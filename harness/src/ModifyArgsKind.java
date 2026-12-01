@@ -17,7 +17,7 @@ final class ModifyArgsKind implements InjectionKind {
 
     @Override
     public int phase() {
-        return 12;
+        return 13;
     }
 
     @Override

@@ -21,6 +21,10 @@ public @interface Constant {
 
     Condition[] expandZeroConditions() default {};
 
+    int ordinal() default -1;
+
+    String slice() default "";
+
     boolean log() default false;
 
     enum Condition {

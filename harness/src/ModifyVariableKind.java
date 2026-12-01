@@ -13,9 +13,10 @@ import java.util.List;
 import java.util.Map;
 
 final class ModifyVariableKind implements InjectionKind {
+    // Runs before redirects, so a point after a call is still found when another mixin replaces that call.
     @Override
     public int phase() {
-        return 14;
+        return 10;
     }
 
     @Override

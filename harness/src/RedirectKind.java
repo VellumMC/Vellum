@@ -20,7 +20,7 @@ import java.util.Set;
 final class RedirectKind implements InjectionKind {
     @Override
     public int phase() {
-        return 10;
+        return 11;
     }
 
     @Override
