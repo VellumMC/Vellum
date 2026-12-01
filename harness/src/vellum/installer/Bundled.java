@@ -101,6 +101,7 @@ public final class Bundled {
         Artifact c = describe(client, "client", known == null ? null : known.client());
         Artifact s = describe(server, "server", known == null ? null : known.server());
         String type = known != null ? known.type() : version.contains("-") ? "prerelease" : "release";
-        return new Pick(version, type, minecraft, JarSource.embedded(c, client), JarSource.embedded(s, server), true);
+        return new Pick(version, type, minecraft, JarSource.embedded(c, client), JarSource.embedded(s, server), true,
+                known == null ? "" : known.releaseTime());
     }
 }

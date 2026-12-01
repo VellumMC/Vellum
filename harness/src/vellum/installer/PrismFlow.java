@@ -1,0 +1,63 @@
+package vellum.installer;
+
+import java.io.IOException;
+import java.nio.file.Path;
+
+public final class PrismFlow {
+    public static final String STEPS = "Restart Prism, then Edit Instance, Version, Install Loader, Vellum.";
+    public static final String CLOSE = "Close Prism before patching. Prism rewrites its cache when it closes, which can undo the version list written here.";
+
+    private PrismFlow() {
+    }
+
+    public static String installerVersion() {
+        String v = PrismFlow.class.getPackage() == null ? null : PrismFlow.class.getPackage().getImplementationVersion();
+        return v == null ? "dev" : v;
+    }
+
+    public static Report patch(Hosts hosts, String agent, PrismLocator.Candidate c, Pick pick, Progress progress) throws IOException {
+        if (c.blocked() != null) {
+            throw new IOException(c.blocked());
+        }
+        Report report = new Report();
+        report.note(CLOSE);
+        progress.update("Patching Prism", 0.05);
+        PrismPatcher.Result r = PrismPatcher.patch(c.program(), installerVersion());
+        if (r.changed()) {
+            report.wrote(r.file(), "patched Prism program");
+            report.wrote(r.backup(), "backup of the original program");
+            report.wrote(r.record(), "patch record");
+        }
+        for (String l : r.lines()) {
+            if (!l.startsWith("Wrote ")) {
+                report.note(l);
+            }
+        }
+        if (pick != null) {
+            Path data = c.dataDir();
+            if (data == null) {
+                report.warn("Prism has no data folder yet, so the Vellum version list was not written. Start Prism once, close it, then patch again.");
+            } else {
+                Report seeded = PrismMeta.seed(data, pick, hosts, agent, (m, f) -> progress.update(m, 0.1 + 0.85 * f));
+                report.merge(seeded);
+            }
+        }
+        report.note(STEPS);
+        report.note("Prism may be running and cannot be checked from here. Restart it to see the change.");
+        progress.update("Done", 1.0);
+        return report;
+    }
+
+    public static Report restore(PrismLocator.Candidate c) throws IOException {
+        Report report = new Report();
+        PrismPatcher.Result r = PrismPatcher.restore(c.program());
+        for (String l : r.lines()) {
+            report.note(l);
+        }
+        if (r.changed()) {
+            report.wrote(r.file(), "original Prism program");
+        }
+        report.note("The Vellum version list in Prism's cache was left in place. Restart Prism.");
+        return report;
+    }
+}

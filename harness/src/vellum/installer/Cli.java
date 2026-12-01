@@ -11,7 +11,7 @@ import java.util.Set;
 
 public final class Cli {
     public static final String USER_AGENT = "vellum-installer";
-    private static final Set<String> VALUE_FLAGS = Set.of("--cli", "--mc", "--dir", "--out", "--version");
+    private static final Set<String> VALUE_FLAGS = Set.of("--cli", "--mc", "--dir", "--out", "--version", "--prism");
     private static final Set<String> SWITCHES = Set.of("--offline", "--download-server", "--accept-eula", "--list", "--help", "--prereleases");
 
     private Cli() {
@@ -33,6 +33,9 @@ public final class Cli {
                 "  --cli client-official --mc <minecraft> [--dir <game folder>] [--version <vellum>] [--offline]",
                 "  --cli client-prism --out <folder> [--mc <minecraft>] [--version <vellum>] [--offline]",
                 "  --cli server --dir <folder> [--mc <minecraft>] [--version <vellum>] [--offline] [--download-server --accept-eula]",
+                "  --cli prism-status [--prism auto|<path>]",
+                "  --cli prism-patch --prism auto|<path> [--mc <minecraft>] [--version <vellum>] [--offline]",
+                "  --cli prism-restore --prism <path>",
                 "  --render <file.png> [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown] [--scale 1|2]",
                 "Exit code 0 means success.");
     }
@@ -42,6 +45,10 @@ public final class Cli {
     }
 
     public static int run(String[] args, PrintStream out, PrintStream err, Hosts hosts, Bundled bundled) {
+        return run(args, out, err, hosts, bundled, PrismLocator.Env.system());
+    }
+
+    public static int run(String[] args, PrintStream out, PrintStream err, Hosts hosts, Bundled bundled, PrismLocator.Env env) {
         Map<String, String> values = new HashMap<>();
         Set<String> flags = new java.util.HashSet<>();
         List<String> problems = new ArrayList<>();
@@ -71,6 +78,13 @@ public final class Cli {
             return 0;
         }
         try {
+            String early = values.get("--cli");
+            if ("prism-status".equals(early)) {
+                return prismStatus(values.get("--prism"), env, out);
+            }
+            if ("prism-restore".equals(early)) {
+                return prismRestore(values.get("--prism"), env, out, err);
+            }
             Catalog catalog = Catalog.load(hosts, bundled, flags.contains("--offline"), USER_AGENT, m -> err.println("Note: " + m));
             if (flags.contains("--list")) {
                 list(catalog, out, flags.contains("--prereleases"));
@@ -82,7 +96,7 @@ public final class Cli {
                 err.println(usage());
                 return 2;
             }
-            if (!Set.of("client-official", "client-prism", "server").contains(mode)) {
+            if (!Set.of("client-official", "client-prism", "server", "prism-patch").contains(mode)) {
                 err.println("Error: unknown mode " + mode);
                 err.println(usage());
                 return 2;
@@ -96,6 +110,14 @@ public final class Cli {
             };
             Report report;
             switch (mode) {
+                case "prism-patch" -> {
+                    if (values.get("--prism") == null) {
+                        err.println("Error: prism-patch needs --prism auto|<path>");
+                        return 2;
+                    }
+                    PrismLocator.Candidate c = pickCandidate(values.get("--prism"), env);
+                    report = PrismFlow.patch(hosts, USER_AGENT, c, pick, progress);
+                }
                 case "client-official" -> {
                     Path dir = values.containsKey("--dir") ? Path.of(values.get("--dir")) : DefaultDirs.minecraft();
                     report = OfficialInstall.install(hosts, USER_AGENT, pick, mc, dir, progress);
@@ -127,6 +149,53 @@ public final class Cli {
             err.println("Error: " + e);
             return 1;
         }
+    }
+
+    static PrismLocator.Candidate pickCandidate(String arg, PrismLocator.Env env) throws IOException {
+        if (arg == null || arg.equals("auto")) {
+            List<PrismLocator.Candidate> all = PrismLocator.detect(env);
+            List<PrismLocator.Candidate> usable = all.stream().filter(c -> c.blocked() == null && c.status().state() != PrismPatcher.State.UNSUPPORTED).toList();
+            if (usable.size() == 1) {
+                return usable.get(0);
+            }
+            if (usable.isEmpty()) {
+                StringBuilder sb = new StringBuilder("No Prism program that can be patched was found.");
+                for (PrismLocator.Candidate c : all) {
+                    sb.append("\n  ").append(c.program()).append(": ").append(c.statusLine());
+                }
+                sb.append("\nUse --prism <path to the program or its folder>.");
+                throw new IOException(sb.toString());
+            }
+            StringBuilder sb = new StringBuilder("Several Prism programs were found, choose one with --prism <path>:");
+            for (PrismLocator.Candidate c : usable) {
+                sb.append("\n  ").append(c.program());
+            }
+            throw new IOException(sb.toString());
+        }
+        return PrismLocator.choose(env, Path.of(arg));
+    }
+
+    static int prismStatus(String arg, PrismLocator.Env env, PrintStream out) throws IOException {
+        List<PrismLocator.Candidate> list = arg == null || arg.equals("auto") ? PrismLocator.detect(env) : List.of(PrismLocator.choose(env, Path.of(arg)));
+        if (list.isEmpty()) {
+            out.println("No Prism Launcher was found. Use --prism <path to the program or its folder>.");
+            return 0;
+        }
+        for (PrismLocator.Candidate c : list) {
+            out.println(c.kind().label + "\t" + c.program() + "\t" + c.statusLine() + (c.dataDir() == null ? "" : "\tdata " + c.dataDir()));
+        }
+        return 0;
+    }
+
+    static int prismRestore(String arg, PrismLocator.Env env, PrintStream out, PrintStream err) throws IOException {
+        if (arg == null || arg.equals("auto")) {
+            err.println("Error: prism-restore needs --prism <path>");
+            return 2;
+        }
+        Report r = PrismFlow.restore(PrismLocator.choose(env, Path.of(arg)));
+        out.println(r.text());
+        out.println("Done.");
+        return 0;
     }
 
     static Pick choose(Catalog catalog, String version, boolean offline) throws IOException {

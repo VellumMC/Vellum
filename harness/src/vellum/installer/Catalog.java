@@ -52,7 +52,7 @@ public final class Catalog {
     }
 
     public static Pick fromEntry(Meta.Entry e) {
-        return new Pick(e.version(), e.type(), e.minecraft(), JarSource.remote(e.client()), JarSource.remote(e.server()), false);
+        return new Pick(e.version(), e.type(), e.minecraft(), JarSource.remote(e.client()), JarSource.remote(e.server()), false, e.releaseTime());
     }
 
     public Pick preferred(boolean prereleases) {

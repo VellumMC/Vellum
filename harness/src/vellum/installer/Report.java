@@ -27,6 +27,12 @@ public final class Report {
         lines.add("Warning: " + message);
     }
 
+    void merge(Report o) {
+        written.addAll(o.written);
+        lines.addAll(o.lines);
+        warnings.addAll(o.warnings);
+    }
+
     public List<Path> written() {
         return written;
     }
