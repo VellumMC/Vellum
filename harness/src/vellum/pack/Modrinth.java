@@ -71,6 +71,17 @@ public final class Modrinth {
 
     public SearchResult search(String query, String loader, String minecraft, String projectType, int limit, int offset)
             throws IOException {
+        return search(query, loader, minecraft, projectType, List.of(), "relevance", limit, offset);
+    }
+
+    static final Set<String> INDEXES = Set.of("relevance", "downloads", "follows", "newest", "updated");
+
+    /** categories are all required; index is one of relevance, downloads, follows, newest, updated. */
+    public SearchResult search(String query, String loader, String minecraft, String projectType, List<String> categories, String index,
+            int limit, int offset) throws IOException {
+        if (!INDEXES.contains(index)) {
+            throw new IllegalArgumentException("unknown sort " + index);
+        }
         if (!PROJECT_TYPES.contains(projectType)) {
             throw new IllegalArgumentException("unknown project type " + projectType);
         }
@@ -82,9 +93,12 @@ public final class Modrinth {
         if (minecraft != null && !minecraft.isEmpty()) {
             facets.add("[\"versions:" + token(minecraft) + "\"]");
         }
+        for (String c : categories) {
+            facets.add("[\"categories:" + token(c) + "\"]");
+        }
         int lim = Math.max(1, Math.min(100, limit));
         String path = "/search?query=" + enc(query == null ? "" : query) + "&facets=" + enc("[" + String.join(",", facets) + "]")
-                + "&limit=" + lim + "&offset=" + Math.max(0, offset);
+                + "&index=" + index + "&limit=" + lim + "&offset=" + Math.max(0, offset);
         Map<String, Object> root = getObject(path);
         List<Hit> hits = new ArrayList<>();
         try {

@@ -9,23 +9,55 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ObjectSelectionList;
 import net.minecraft.network.chat.Component;
 
-/** A scrolling list of two-line rows holding values of one type. */
+/** A scrolling list of cards, each with an optional icon, a title and a line under it. */
 final class PickList<T> extends ObjectSelectionList<PickList.Row<T>> {
     private final Consumer<T> onPick;
 
     PickList(int width, int height, int top, Consumer<T> onPick) {
-        super(Minecraft.getInstance(), width, height, top, 28);
+        this(width, height, top, 28, onPick);
+    }
+
+    PickList(int width, int height, int top, int rowHeight, Consumer<T> onPick) {
+        super(Minecraft.getInstance(), width, height, top, rowHeight);
         this.onPick = onPick;
     }
 
     void fill(List<T> items, Function<T, String> title, Function<T, String> sub) {
+        fill(items, title, sub, null);
+    }
+
+    void fill(List<T> items, Function<T, String> title, Function<T, String> sub, Function<T, IconStore.Icon> icon) {
+        fill(items, title, sub, icon, false);
+    }
+
+    /** keepPlace leaves the scroll position and the picked row as they were, for a list that only grew. */
+    void fill(List<T> items, Function<T, String> title, Function<T, String> sub, Function<T, IconStore.Icon> icon, boolean keepPlace) {
+        T was = keepPlace ? picked() : null;
+        double scrolled = scrollAmount();
         List<Row<T>> rows = new ArrayList<>();
         for (T item : items) {
-            rows.add(new Row<>(item, title.apply(item), sub.apply(item)));
+            rows.add(new Row<>(this, item, title.apply(item), sub.apply(item), icon == null ? null : () -> icon.apply(item)));
         }
         replaceEntries(rows);
         super.setSelected(null);
-        onPick.accept(null);
+        if (keepPlace) {
+            setScrollAmount(scrolled);
+            if (was != null) {
+                select(was);
+            }
+        } else {
+            onPick.accept(null);
+        }
+    }
+
+    /** Selects the row holding this value, if there is one. */
+    void select(T value) {
+        for (Row<T> r : children()) {
+            if (r.value == value) {
+                setSelected(r);
+                return;
+            }
+        }
     }
 
     T picked() {
@@ -50,14 +82,18 @@ final class PickList<T> extends ObjectSelectionList<PickList.Row<T>> {
     }
 
     static final class Row<T> extends ObjectSelectionList.Entry<Row<T>> {
+        final PickList<T> list;
         final T value;
         final String title;
         final String sub;
+        final java.util.function.Supplier<IconStore.Icon> icon;
 
-        Row(T value, String title, String sub) {
+        Row(PickList<T> list, T value, String title, String sub, java.util.function.Supplier<IconStore.Icon> icon) {
+            this.list = list;
             this.value = value;
             this.title = title;
             this.sub = sub;
+            this.icon = icon;
         }
 
         @Override
@@ -68,9 +104,28 @@ final class PickList<T> extends ObjectSelectionList<PickList.Row<T>> {
         @Override
         public void extractContent(GuiGraphicsExtractor g, int mouseX, int mouseY, boolean hovered, float delta) {
             var font = Minecraft.getInstance().font;
-            int room = getContentWidth() - 4;
-            g.text(font, fit(title, room), getContentX() + 2, getContentY() + 3, 0xFFFFFFFF);
-            g.text(font, fit(sub, room), getContentX() + 2, getContentY() + 14, 0xFFA0A0A0);
+            int x = getContentX();
+            int y = getContentY();
+            int w = getContentWidth();
+            int h = getContentHeight() - 2;
+            boolean picked = list.getSelected() == this;
+            g.fill(x, y, x + w, y + h, picked ? Style.EDGE : 0xFF000000);
+            g.fill(x + 1, y + 1, x + w - 1, y + h - 1, picked ? Style.ROW_PICKED : hovered ? Style.ROW_HOVER : Style.ROW);
+            int text = x + 5;
+            if (icon != null) {
+                int size = Math.min(32, h - 6);
+                IconStore.Icon i = icon.get();
+                if (i != null) {
+                    IconStore.draw(g, i, x + 4, y + (h - size) / 2, size);
+                } else {
+                    g.fill(x + 4, y + (h - size) / 2, x + 4 + size, y + (h - size) / 2 + size, Style.DEEP);
+                }
+                text = x + size + 10;
+            }
+            int room = x + w - text - 4;
+            int top = y + (h - 18) / 2;
+            g.text(font, fit(title, room), text, top, Style.WHITE);
+            g.text(font, fit(sub, room), text, top + 10, picked ? 0xFFD9D2F2 : Style.GREY);
         }
 
         static String fit(String s, int room) {

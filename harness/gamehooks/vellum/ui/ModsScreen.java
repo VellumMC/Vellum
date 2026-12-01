@@ -2,6 +2,7 @@ package vellum.ui;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -9,21 +10,23 @@ import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.ObjectSelectionList;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import vellum.auto.ModList;
 
 public final class ModsScreen extends Screen {
-    static final int TOP = 32;
-    static final int ROW = 30;
+    static final int TOP = 58;
 
     final Screen parent;
-    List<ModContainer> mods = List.of();
+    List<ModContainer> all = List.of();
     ModContainer selected;
+    PickList<ModContainer> list;
+    EditBox search;
     Button settings;
     int listWidth;
+    String filter = "";
 
     public ModsScreen(Screen parent) {
         super(Component.literal("Mods"));
@@ -32,37 +35,52 @@ public final class ModsScreen extends Screen {
 
     @Override
     protected void init() {
-        mods = ModList.installed(FabricLoader.getInstance().getAllMods());
-        listWidth = Math.max(120, Math.min(200, width * 2 / 5));
-        Entries list = new Entries(height - TOP - 36);
+        all = ModList.installed(FabricLoader.getInstance().getAllMods());
+        listWidth = Math.max(150, Math.min(260, width * 9 / 20));
+        search = new EditBox(font, 8, 32, listWidth, 18, Component.literal("Search mods"));
+        search.setHint(Component.literal("Search installed mods"));
+        search.setMaxLength(48);
+        search.setValue(filter);
+        search.setResponder(text -> {
+            filter = text;
+            fill();
+        });
+        addRenderableWidget(search);
+        list = new PickList<>(listWidth, height - TOP - 36, TOP, 38, this::select);
         list.setX(8);
         addRenderableWidget(list);
-        for (ModContainer m : mods) {
-            list.add(new ModRow(m));
-        }
         int buttons = Math.min(110, (width - 32) / 4);
         int left = (width - buttons * 4 - 12) / 2;
         settings = addRenderableWidget(Button.builder(Component.literal("Settings"), b -> openSettings())
-                .bounds(left, height - 28, buttons, 20).build());
+                .bounds(left, height - 24, buttons, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Find mods"), b -> Minecraft.getInstance().setScreenAndShow(
-                new ModBrowserScreen(this, PackEditScreen.modsFolder(), "your mods folder"))).bounds(left + buttons + 4, height - 28, buttons, 20).build());
+                new ModBrowserScreen(this, PackEditScreen.modsFolder(), "your mods folder"))).bounds(left + buttons + 4, height - 24, buttons, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Open mods folder"), b -> ProblemScreen.openFolder())
-                .bounds(left + (buttons + 4) * 2, height - 28, buttons, 20).build());
+                .bounds(left + (buttons + 4) * 2, height - 24, buttons, 20).build());
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
-                .bounds(left + (buttons + 4) * 3, height - 28, buttons, 20).build());
+                .bounds(left + (buttons + 4) * 3, height - 24, buttons, 20).build());
         ModContainer keep = selected;
-        select(null);
-        for (ModRow e : list.children()) {
-            if (keep == null || e.mod == keep) {
-                list.setSelected(e);
-                break;
-            }
+        fill();
+        if (keep != null) {
+            list.select(keep);
         }
+        if (list.picked() == null && !list.children().isEmpty()) {
+            list.setSelected(list.children().get(0));
+        }
+    }
+
+    void fill() {
+        String f = filter.strip().toLowerCase(Locale.ROOT);
+        List<ModContainer> shown = all.stream().filter(m -> f.isEmpty() || m.getMetadata().getName().toLowerCase(Locale.ROOT).contains(f)
+                || m.getMetadata().getId().toLowerCase(Locale.ROOT).contains(f)).toList();
+        list.fill(shown, m -> m.getMetadata().getName(), m -> m.getMetadata().getVersion().getFriendlyString(), IconStore::mod);
     }
 
     void select(ModContainer mod) {
         selected = mod;
-        settings.active = mod != null && ModConfigs.of(mod.getMetadata().getId()) != null;
+        if (settings != null) {
+            settings.active = mod != null && ModConfigs.of(mod.getMetadata().getId()) != null;
+        }
     }
 
     void openSettings() {
@@ -91,25 +109,45 @@ public final class ModsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        g.centeredText(font, "Mods (" + mods.size() + ")", width / 2, 12, 0xFFFFFFFF);
-        int x = listWidth + 20;
-        int room = width - x - 8;
+        Style.bar(g, width, 0, 24, true);
+        IconStore.draw(g, IconStore.logo(), 8, 4, 16);
+        g.text(font, "Mods", 30, 8, Style.WHITE);
+        Style.chip(g, all.size() + " installed", 30 + font.width("Mods") + 8, 6, Style.GOLD);
+        Style.bar(g, width, height - 30, height, false);
+        int x = listWidth + 16;
+        int bottom = height - 36;
+        Style.card(g, x, 32, width - 8, bottom);
         if (selected == null) {
-            g.text(font, "No mods installed", x, TOP + 8, 0xFFA0A0A0);
+            g.text(font, all.isEmpty() ? "No mods installed" : "No mod matches that search", x + 10, 44, Style.GREY);
             return;
         }
         ModMetadata m = selected.getMetadata();
-        g.enableScissor(x, TOP, width - 4, height - 36);
-        IconStore.draw(g, IconStore.mod(selected), x, TOP + 4, 32);
-        g.text(font, m.getName(), x + 40, TOP + 8, 0xFFFFFFFF);
-        g.text(font, m.getVersion().getFriendlyString() + "  " + m.getId(), x + 40, TOP + 22, 0xFFA0A0A0);
-        int y = TOP + 44;
-        String authors = m.getAuthors().stream().map(p -> p.getName()).collect(Collectors.joining(", "));
-        y = line(g, authors.isEmpty() ? "" : "By " + authors, x, y, room, 0xFFD0D0D0);
-        y = line(g, m.getLicense().isEmpty() ? "" : "License: " + String.join(", ", m.getLicense()), x, y, room, 0xFFA0A0A0);
+        int room = width - 8 - x - 20;
+        g.enableScissor(x + 1, 33, width - 9, bottom - 1);
+        IconStore.draw(g, IconStore.mod(selected), x + 10, 42, 48);
+        g.text(font, PickList.Row.fit(m.getName(), room - 58), x + 68, 46, Style.WHITE);
+        g.text(font, PickList.Row.fit(m.getVersion().getFriendlyString() + "   " + m.getId(), room - 58), x + 68, 58, Style.GREY);
+        int cx = x + 68;
+        switch (m.getEnvironment()) {
+            case CLIENT -> cx = Style.chip(g, "Client", cx, 70, Style.EDGE);
+            case SERVER -> cx = Style.chip(g, "Server", cx, 70, Style.EDGE);
+            default -> {
+            }
+        }
+        if (!m.getLicense().isEmpty()) {
+            cx = Style.chip(g, String.join(", ", m.getLicense()), cx, 70, Style.GOLD);
+        }
         int bundled = selected.getContainedMods().size();
-        y = line(g, bundled == 0 ? "" : "Includes " + bundled + (bundled == 1 ? " bundled mod" : " bundled mods"), x, y, room, 0xFFA0A0A0);
-        line(g, m.getDescription(), x, y + 4, room, 0xFFFFFFFF);
+        if (bundled > 0) {
+            Style.chip(g, bundled + (bundled == 1 ? " bundled mod" : " bundled mods"), cx, 70, Style.GREY);
+        }
+        int y = 96;
+        String authors = m.getAuthors().stream().map(p -> p.getName()).collect(Collectors.joining(", "));
+        if (!authors.isEmpty()) {
+            g.text(font, "By", x + 10, y, Style.GREY);
+            y = line(g, authors, x + 24, y, room - 14, 0xFFE0DBF2);
+        }
+        line(g, m.getDescription(), x + 10, y + 6, room, Style.WHITE);
         g.disableScissor();
     }
 
@@ -120,60 +158,5 @@ public final class ModsScreen extends Screen {
         Component c = Component.literal(text);
         g.textWithWordWrap(font, c, x, y, room, color);
         return y + font.wordWrapHeight(c, room) + 3;
-    }
-
-    final class Entries extends ObjectSelectionList<ModRow> {
-        Entries(int height) {
-            super(Minecraft.getInstance(), ModsScreen.this.listWidth, height, TOP, ROW);
-        }
-
-        void add(ModRow e) {
-            addEntry(e);
-        }
-
-        @Override
-        public int getRowWidth() {
-            return getWidth() - 14;
-        }
-
-        @Override
-        protected int scrollBarX() {
-            return getRight() - 6;
-        }
-
-        @Override
-        public void setSelected(ModRow e) {
-            super.setSelected(e);
-            if (e != null) {
-                select(e.mod);
-            }
-        }
-    }
-
-    final class ModRow extends ObjectSelectionList.Entry<ModRow> {
-        final ModContainer mod;
-
-        ModRow(ModContainer mod) {
-            this.mod = mod;
-        }
-
-        @Override
-        public Component getNarration() {
-            return Component.literal(mod.getMetadata().getName());
-        }
-
-        @Override
-        public void extractContent(GuiGraphicsExtractor g, int mouseX, int mouseY, boolean hovered, float delta) {
-            int x = getContentX();
-            int y = getContentY();
-            IconStore.draw(g, IconStore.mod(mod), x, y, 24);
-            int room = getContentWidth() - 30;
-            g.text(font, fit(mod.getMetadata().getName(), room), x + 29, y + 3, 0xFFFFFFFF);
-            g.text(font, fit(mod.getMetadata().getVersion().getFriendlyString(), room), x + 29, y + 14, 0xFFA0A0A0);
-        }
-
-        String fit(String s, int room) {
-            return font.width(s) <= room ? s : font.plainSubstrByWidth(s, Math.max(0, room - font.width("..."))) + "...";
-        }
     }
 }

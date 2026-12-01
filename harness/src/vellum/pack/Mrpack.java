@@ -248,7 +248,9 @@ public record Mrpack(Path zip, String name, String versionId, String summary, Ma
                 throw new IllegalArgumentException("too many override entries");
             }
             if (!e.isDirectory() && !rel.isEmpty()) {
-                if (rel.indexOf('\\') >= 0 || rel.startsWith("/") || rel.indexOf(':') >= 0) {
+                String first = rel.indexOf('/') < 0 ? rel : rel.substring(0, rel.indexOf('/'));
+                boolean extracted = TOP_FOLDERS.contains(first);
+                if (rel.indexOf('\\') >= 0 || rel.startsWith("/") || first.indexOf(':') >= 0 || (extracted && rel.indexOf(':') >= 0)) {
                     throw new IllegalArgumentException("unsafe override path: " + e.getName());
                 }
                 for (String part : rel.split("/", -1)) {

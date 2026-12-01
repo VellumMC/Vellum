@@ -66,6 +66,29 @@ public class PackImportTest {
             MixinTestSupport.check("the note names the missing mods", r.notes().size() == 1 && r.notes().get(0).startsWith("2 mods"));
             return null;
         });
+        MixinTestSupport.run("a modrinth pack with odd paths outside the pack folders still imports", () -> {
+            Path tmp = Files.createTempDirectory("packimport");
+            Map<String, String> e = new LinkedHashMap<>();
+            e.put("modrinth.index.json", "{\"formatVersion\":1,\"game\":\"minecraft\",\"name\":\"Odd\",\"versionId\":\"1\","
+                    + "\"files\":[],\"dependencies\":{\"minecraft\":\"26.3\",\"fabric-loader\":\"0.20.1\"}}");
+            e.put("overrides/mods/a.jar", "aaa");
+            e.put("overrides/baritone/82.22.145.28:25565/minecraft/overworld_384/cache/r.-1.-1.bcr", "cache");
+            e.put("overrides/saves/world/level.dat", "world");
+            Path file = zip(tmp, "odd.mrpack", e);
+            PackImport.Result r = PackImport.importFile(file, tmp.resolve("packs"), null, (m, f) -> {
+            }, new AtomicBoolean());
+            MixinTestSupport.check("the mod arrived", Files.isRegularFile(r.dir().resolve("mods/a.jar")));
+            MixinTestSupport.check("the odd folder stayed out", !Files.exists(r.dir().resolve("baritone")) && !Files.exists(r.dir().resolve("saves")));
+            e.put("overrides/mods/bad:name.jar", "x");
+            try {
+                PackImport.importFile(zip(tmp, "bad.mrpack", e), tmp.resolve("packs2"), null, (m, f) -> {
+                }, new AtomicBoolean());
+                MixinTestSupport.check("a bad path inside a pack folder is still refused", false);
+            } catch (java.io.IOException ex) {
+                MixinTestSupport.check("a bad path inside a pack folder is still refused", ex.getMessage().contains("unsafe"));
+            }
+            return null;
+        });
         MixinTestSupport.run("a pack for another loader is refused", () -> {
             Path tmp = Files.createTempDirectory("packimport");
             Map<String, String> e = new LinkedHashMap<>();

@@ -175,6 +175,52 @@ public final class IconStore {
         return register(key, img != null ? img : rasterize(LoaderIcons.packGrid(id)));
     }
 
+    static final Map<String, byte[]> FETCHED = new java.util.concurrent.ConcurrentHashMap<>();
+    static final java.util.Set<String> REQUESTED = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** An icon from Modrinth's image host: null until it has been fetched in the background. */
+    public static Icon remote(String url) {
+        if (url == null || url.isEmpty()) {
+            return null;
+        }
+        Icon found = CACHE.get("url/" + url);
+        if (found != null) {
+            return found;
+        }
+        byte[] data = FETCHED.remove(url);
+        if (data != null) {
+            NativeImage img;
+            try {
+                img = check(NativeImage.read(data));
+            } catch (Exception e) {
+                img = null;
+            }
+            return register("url/" + url, img != null ? img : rasterize(LoaderIcons.packGrid(url)));
+        }
+        if (REQUESTED.add(url)) {
+            Background.run("vellum-icon", () -> {
+                try {
+                    java.net.URI uri = vellum.pack.HostPolicy.MODRINTH.check(url);
+                    var c = (java.net.HttpURLConnection) uri.toURL().openConnection();
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(8000);
+                    c.setReadTimeout(15000);
+                    c.setRequestProperty("User-Agent", "vellum-loader/0.0.0");
+                    if (c.getResponseCode() == 200) {
+                        try (java.io.InputStream in = c.getInputStream()) {
+                            byte[] b = in.readNBytes((512 << 10) + 1);
+                            if (b.length <= 512 << 10) {
+                                FETCHED.put(url, b);
+                            }
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            });
+        }
+        return null;
+    }
+
     public static void draw(GuiGraphicsExtractor g, Icon icon, int x, int y, int size) {
         int edge = Math.max(icon.width(), icon.height());
         int dw = Math.max(1, size * icon.width() / edge);
