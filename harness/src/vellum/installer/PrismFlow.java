@@ -46,6 +46,7 @@ public final class PrismFlow {
             Report report = new Report();
             report.note(CLOSE);
             report.merge(AppImageFlow.patch(hosts, agent, c, pick, env, opts.replaceOriginal, progress));
+            GameEntry.install(env, report);
             report.note(STEPS);
             report.note("Prism may be running and cannot be checked from here. Restart it to see the change.");
             progress.update("Done", 1.0);
@@ -74,6 +75,7 @@ public final class PrismFlow {
                 report.merge(seeded);
             }
         }
+        GameEntry.install(env, report);
         report.note(STEPS);
         report.note("Prism may be running and cannot be checked from here. Restart it to see the change.");
         report.summary("Prism was patched. " + STEPS + " Details are in the log.");

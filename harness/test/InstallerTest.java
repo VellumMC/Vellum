@@ -1785,6 +1785,31 @@ public class InstallerTest {
         MixinTestSupport.check("the update adds the pattern", java.util.Arrays.equals(applySet(orig, PrismPatchSet.standard()), Files.readAllBytes(f)));
     }
 
+    static void gameEntryTests() throws Exception {
+        Path home = fresh("entry");
+        PrismLocator.Env env = PrismLocator.Env.of("Linux", home, home.resolve("root"), Map.of());
+        Report r = new Report();
+        byte[] png = {1, 2, 3};
+        vellum.installer.GameEntry.install(env, r, png);
+        Path entry = home.resolve(".local/share/applications/net.vellum.game.desktop");
+        Path icon = home.resolve(".local/share/vellum/net.vellum.game.png");
+        MixinTestSupport.check("the game entry names the app ID and its icon", read(entry).contains("StartupWMClass=net.vellum.game\n")
+                && read(entry).contains("Icon=" + icon + "\n") && read(entry).contains("NoDisplay=true")
+                && java.util.Arrays.equals(png, Files.readAllBytes(icon)) && r.written().size() == 2);
+        vellum.installer.GameEntry.install(env, r, png);
+        MixinTestSupport.eq("writing it again changes nothing", 2, r.written().size());
+        Files.writeString(entry, read(entry) + "Comment=mine\n");
+        vellum.installer.GameEntry.remove(env, r);
+        MixinTestSupport.check("an edited entry is kept", Files.exists(entry) && Files.exists(icon));
+        Files.delete(entry);
+        vellum.installer.GameEntry.install(env, r, png);
+        vellum.installer.GameEntry.remove(env, r);
+        MixinTestSupport.check("remove deletes both files", !Files.exists(entry) && !Files.exists(icon));
+        Path other = fresh("entryw");
+        vellum.installer.GameEntry.install(PrismLocator.Env.of("Windows 11", other, other.resolve("root"), Map.of()), r, png);
+        MixinTestSupport.check("nothing is written on other systems", !Files.exists(other.resolve(".local")));
+    }
+
     static void stickyTests() throws Exception {
         PrismLocator.forgetSession();
         Fx fx = appFixture("sticky", PrismProcs.noRunner(), PrismProcs.none());
@@ -1951,6 +1976,10 @@ public class InstallerTest {
             });
             MixinTestSupport.run("uid pattern", () -> {
                 uidPatternTests();
+                return null;
+            });
+            MixinTestSupport.run("game entry", () -> {
+                gameEntryTests();
                 return null;
             });
             MixinTestSupport.run("sticky", () -> {

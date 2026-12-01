@@ -131,6 +131,7 @@ public final class Cli {
                 case "client-official" -> {
                     Path dir = values.containsKey("--dir") ? Path.of(values.get("--dir")) : DefaultDirs.minecraft();
                     report = OfficialInstall.install(hosts, USER_AGENT, pick, mc, dir, progress);
+                    GameEntry.install(env, report);
                 }
                 case "client-prism" -> {
                     if (!values.containsKey("--out")) {
@@ -227,6 +228,7 @@ public final class Cli {
             return 2;
         }
         Report r = PrismFlow.restore(PrismLocator.choose(env, Path.of(arg)), force);
+        GameEntry.remove(env, r);
         out.println(r.text());
         out.println("Done.");
         return 0;

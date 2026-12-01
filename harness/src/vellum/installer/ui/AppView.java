@@ -343,6 +343,7 @@ public final class AppView implements Scene.Layout {
         worker.execute(() -> {
             try {
                 Report r = PrismFlow.restore(c);
+                vellum.installer.GameEntry.remove(env, r);
                 scene.post(() -> {
                     busy = false;
                     log.add(r.text());
@@ -495,6 +496,9 @@ public final class AppView implements Scene.Layout {
                 Report r = server ? ServerInstall.install(hosts, AGENT, pick, mc, target, fetchServer, accept, progress)
                         : toPrism ? PrismExport.export(hosts, AGENT, pick, mc, target, progress)
                         : OfficialInstall.install(hosts, AGENT, pick, mc, target, progress);
+                if (!server && !toPrism) {
+                    vellum.installer.GameEntry.install(env, r);
+                }
                 scene.post(() -> finished(pick, mc, r, null));
             } catch (java.io.IOException | RuntimeException e) {
                 scene.post(() -> finished(pick, mc, null, e));
