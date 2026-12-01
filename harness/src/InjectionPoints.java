@@ -490,9 +490,10 @@ final class InjectionPoints {
                 switch (at.value()) {
                     case "INVOKE" -> out.add(new int[]{k, k});
                     case "INVOKE_ASSIGN" -> {
-                        if (!inv.typeSymbol().returnType().descriptorString().equals("V") && k + 2 < ins.length
-                                && insn(k + 1) instanceof StoreInstruction) {
-                            out.add(new int[]{k, k + 2});
+                        // After a store to a local if one follows, otherwise right after the call, with its result still on the stack.
+                        if (!inv.typeSymbol().returnType().descriptorString().equals("V") && k + 1 < ins.length) {
+                            int after = insn(k + 1) instanceof StoreInstruction && k + 2 < ins.length ? k + 2 : k + 1;
+                            out.add(new int[]{k, after});
                         }
                     }
                     default -> {

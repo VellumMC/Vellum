@@ -54,6 +54,13 @@ public class InjectPointsTest {
                     return a;
                 }
 
+                public void cached() {
+                    if (field == 0) {
+                        field = twice(3);
+                    }
+                    log("end");
+                }
+
                 public void shifts() {
                     log("a");
                     int x = 1;
@@ -110,6 +117,10 @@ public class InjectPointsTest {
             case "body" -> w.call(inst, "body", 5);
             case "body2" -> w.call(inst, "body", 2);
             case "shifts" -> w.call(inst, "shifts");
+            case "cached" -> {
+                w.call(inst, "cached");
+                w.call(inst, "cached");
+            }
             case "thrower" -> w.call(inst, "thrower", 5);
             case "thrower0" -> {
                 try {
@@ -163,6 +174,10 @@ public class InjectPointsTest {
                         + handler("body", "at = @At(value = \"INVOKE_ASSIGN\", target = \"Ldemo/Target;twice(I)I\")", "A"), "body");
         eqTrace("INVOKE_ASSIGN ordinal 1", "start helper:a twice mid helper:b A big needlebax",
                 handler("body", "at = @At(value = \"INVOKE_ASSIGN\", target = \"" + HELPER_A + "\", ordinal = 1)", "A"), "body");
+        eqTrace("INVOKE_ASSIGN with the result going to a field", "twice A end end",
+                handler("cached", "at = @At(value = \"INVOKE_ASSIGN\", target = \"Ldemo/Target;twice(I)I\")", "A"), "cached");
+        eqTrace("INVOKE_ASSIGN shifted past a field store stays on that branch", "twice A end end",
+                handler("cached", "at = @At(value = \"INVOKE_ASSIGN\", target = \"Ldemo/Target;twice(I)I\", shift = At.Shift.AFTER)", "A"), "cached");
         eqTrace("INVOKE_ASSIGN skips void calls", PLAIN,
                 handler("body", "at = @At(value = \"INVOKE_ASSIGN\", target = \"log\"), require = 0", "A"), "body");
         eqTrace("INVOKE_STRING ldc", "start helper:a twice S mid helper:b big needlebax",
