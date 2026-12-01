@@ -59,16 +59,24 @@ final class AccessWidener {
             }
             String action = p[0].startsWith("transitive-") ? p[0].substring(11) : p[0];
             switch (p[1]) {
-                case "class" -> classes.merge(p[2], action, (a, b) -> a.equals("extendable") || b.equals("extendable") ? "extendable" : a);
+                case "class" -> widenOwner(p[2], action);
                 case "field", "method" -> {
                     if (p.length >= 5) {
                         members.computeIfAbsent(p[2], k -> new ArrayList<>()).add(new Member(p[1].equals("field"), p[3], p[4], action));
+                        // As in Fabric, opening up a member also opens its class, or other loaders still could not reach it.
+                        if (!action.equals("mutable")) {
+                            widenOwner(p[2], action);
+                        }
                     }
                 }
                 default -> {
                 }
             }
         }
+    }
+
+    private void widenOwner(String owner, String action) {
+        classes.merge(owner, action, (a, b) -> a.equals("extendable") || b.equals("extendable") ? "extendable" : a);
     }
 
     static byte[] publicInner(byte[] bytes) {

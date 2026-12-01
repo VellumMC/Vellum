@@ -629,13 +629,14 @@ final class ModLoader {
         }
     }
 
+    // Client entrypoints run once the user is known and before the options are read, so mods see both as under Fabric.
     static byte[] hookClientInit(byte[] bytes) {
         java.lang.classfile.ClassFile cf = java.lang.classfile.ClassFile.of();
         return cf.transformClass(cf.parse(bytes), java.lang.classfile.ClassTransform.transformingMethodBodies(
                 m -> m.methodName().equalsString("<init>"), (cb, ce) -> {
                     cb.with(ce);
                     if (ce instanceof java.lang.classfile.instruction.FieldInstruction f && f.opcode() == java.lang.classfile.Opcode.PUTFIELD
-                            && f.name().equalsString("resourcePackRepository") && f.owner().asInternalName().equals("net/minecraft/client/Minecraft")) {
+                            && f.name().equalsString("gameThread") && f.owner().asInternalName().equals("net/minecraft/client/Minecraft")) {
                         cb.invokestatic(java.lang.constant.ClassDesc.of("BootLoop"), "clientInit",
                                 java.lang.constant.MethodTypeDesc.of(java.lang.constant.ConstantDescs.CD_void));
                     }
