@@ -455,10 +455,14 @@ public class ClientLoop {
             long t1 = System.nanoTime();
             if (sessionMode ? request != null : i < cycles) {
                 vellum.hooks.ReloadState.begin("Stopping game");
-                if (request != null && request.kind().equals("menu")) {
+                if (request != null && (request.kind().equals("menu") || request.kind().equals("pack"))) {
                     session = null;
                     prior = null;
-                    ERR.println("  reload requested from the menu");
+                    if (request.kind().equals("pack")) {
+                        ModLoader.extraDirs = request.profile() == null ? List.of() : List.of(request.profile().resolve("mods"));
+                        vellum.auto.Packs.activate(request.profile());
+                    }
+                    ERR.println("  reload requested from the menu" + (request.kind().equals("pack") ? " with " + (request.profile() == null ? "no pack" : request.profile()) : ""));
                 } else if (request != null) {
                     prior = ClientSession.capture(mc);
                     session = new ClientSession.State(request.kind(), request.address(), request.name(), request.type(), null);

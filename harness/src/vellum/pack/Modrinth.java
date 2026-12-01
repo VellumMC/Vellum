@@ -124,6 +124,26 @@ public final class Modrinth {
         return List.copyOf(out);
     }
 
+    /** The project ids a version needs, from its required dependencies. */
+    public List<String> requiredProjects(String versionId) throws IOException {
+        List<String> out = new ArrayList<>();
+        if (getObject("/version/" + id(versionId)).get("dependencies") instanceof List<?> deps) {
+            for (Object d : deps) {
+                if (d instanceof Map<?, ?> m && "required".equals(m.get("dependency_type")) && m.get("project_id") instanceof String pid
+                        && pid.matches("[A-Za-z0-9]{1,16}")) {
+                    out.add(pid);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The slug and title of a project. */
+    public String[] describe(String projectId) throws IOException {
+        Map<String, Object> o = getObject("/project/" + id(projectId));
+        return new String[]{String.valueOf(o.getOrDefault("slug", projectId)), String.valueOf(o.getOrDefault("title", projectId))};
+    }
+
     public Version version(String versionId) throws IOException {
         return version(getObject("/version/" + id(versionId)));
     }

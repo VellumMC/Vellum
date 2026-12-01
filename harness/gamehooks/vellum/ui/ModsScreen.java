@@ -40,14 +40,16 @@ public final class ModsScreen extends Screen {
         for (ModContainer m : mods) {
             list.add(new ModRow(m));
         }
-        int buttons = Math.min(120, (width - 32) / 3);
-        int left = (width - buttons * 3 - 8) / 2;
+        int buttons = Math.min(110, (width - 32) / 4);
+        int left = (width - buttons * 4 - 12) / 2;
         settings = addRenderableWidget(Button.builder(Component.literal("Settings"), b -> openSettings())
                 .bounds(left, height - 28, buttons, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Find mods"), b -> Minecraft.getInstance().setScreenAndShow(
+                new ModBrowserScreen(this, PackEditScreen.modsFolder(), "your mods folder"))).bounds(left + buttons + 4, height - 28, buttons, 20).build());
         addRenderableWidget(Button.builder(Component.literal("Open mods folder"), b -> ProblemScreen.openFolder())
-                .bounds(left + buttons + 4, height - 28, buttons, 20).build());
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
                 .bounds(left + (buttons + 4) * 2, height - 28, buttons, 20).build());
+        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
+                .bounds(left + (buttons + 4) * 3, height - 28, buttons, 20).build());
         ModContainer keep = selected;
         select(null);
         for (ModRow e : list.children()) {

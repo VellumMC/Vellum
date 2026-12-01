@@ -21,6 +21,11 @@ public record ReloadRequest(String kind, String address, String name, String typ
         return new ReloadRequest("menu", null, null, null, null);
     }
 
+    /** Reloads with the mods of a pack folder added to the mods folder, or with no pack when the profile is null. */
+    public static ReloadRequest pack(Path profile) {
+        return new ReloadRequest("pack", null, null, null, profile);
+    }
+
     public static void request(ReloadRequest r) {
         pending = r;
     }
