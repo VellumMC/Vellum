@@ -9,7 +9,7 @@ public final class Message extends Widget {
         NONE, SUCCESS, ERROR
     }
 
-    public static final int MAX_LINES = 4;
+    public static final int MAX_LINES = 3;
 
     private Kind kind = Kind.NONE;
     private String title = "";

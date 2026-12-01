@@ -70,12 +70,13 @@ public final class PrismFlow {
             if (data == null) {
                 report.warn("Prism has no data folder yet, so the Vellum version list was not written. Start Prism once, close it, then patch again.");
             } else {
-                Report seeded = PrismMeta.seed(data, pick, hosts, agent, (m, f) -> progress.update(m, 0.1 + 0.85 * f));
+                Report seeded = PrismMeta.seedClient(data, pick, hosts, agent, (m, f) -> progress.update(m, 0.1 + 0.85 * f));
                 report.merge(seeded);
             }
         }
         report.note(STEPS);
         report.note("Prism may be running and cannot be checked from here. Restart it to see the change.");
+        report.summary("Prism was patched. " + STEPS + " Details are in the log.");
         progress.update("Done", 1.0);
         return report;
     }
@@ -102,17 +103,23 @@ public final class PrismFlow {
             return c.status().summary();
         }
         String data = c.dataDir() == null ? "" : " in " + shown(c.dataDir(), c.home());
+        String noData = c.dataDir() == null && c.kind() != PrismLocator.Kind.FLATPAK
+                ? " No data folder was found, so the launcher will use Prism's default data folder." : "";
         if (app) {
             Path dir = AppImageFlow.folderOf(c.program());
             if (st == PrismPatcher.State.PATCHED) {
                 return "Patched. Start it with " + shown(dir.getParent().resolve(AppImageFlow.SCRIPT), c.home()) + " or the menu entry Prism Launcher (Vellum).";
             }
-            String lead = st == PrismPatcher.State.PARTIAL ? "Prism was updated since the last patch. Patch will redo it: extract" : "Will extract";
+            String lead = st == PrismPatcher.State.PARTIAL ? "Prism was updated since the last patch. Patch will redo it: extract"
+                    : st == PrismPatcher.State.OUTDATED ? "Patched (older version), update available. Patch will redo it: extract" : "Will extract";
             return lead + " the AppImage to " + shown(dir.resolve("squashfs-root"), c.home()) + ", patch it, add Vellum to Prism's version list" + data
-                    + ", and add a launcher. The AppImage itself is not changed.";
+                    + ", and add a launcher. The AppImage itself is not changed." + noData;
         }
         if (st == PrismPatcher.State.PATCHED) {
             return "Patched";
+        }
+        if (st == PrismPatcher.State.OUTDATED) {
+            return "Patched (older version), update available. Patch will update it from the saved original" + data + ".";
         }
         if (st == PrismPatcher.State.PARTIAL) {
             return c.status().summary();
@@ -136,6 +143,7 @@ public final class PrismFlow {
             report.wrote(r.file(), "original Prism program");
         }
         report.note("The Vellum version list in Prism's cache was left in place. Restart Prism.");
+        report.summary("Restored. Restart Prism. Details are in the log.");
         return report;
     }
 }

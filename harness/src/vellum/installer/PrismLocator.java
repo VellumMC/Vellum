@@ -83,7 +83,8 @@ public final class PrismLocator {
         }
 
         public boolean canPatch() {
-            return blocked == null && !running && (status.state() == PrismPatcher.State.UNPATCHED || status.state() == PrismPatcher.State.PARTIAL);
+            return blocked == null && !running && (status.state() == PrismPatcher.State.UNPATCHED || status.state() == PrismPatcher.State.PARTIAL
+                    || status.state() == PrismPatcher.State.OUTDATED);
         }
 
         public boolean patched() {
@@ -107,6 +108,7 @@ public final class PrismLocator {
                 case PATCHED -> "patched";
                 case PARTIAL -> kind == Kind.APPIMAGE ? "update available" : "partly patched";
                 case UNSUPPORTED -> "unsupported";
+                case OUTDATED -> "older patch, update available";
             };
         }
 
@@ -341,16 +343,66 @@ public final class PrismLocator {
                 blocked = p + " is not writable for you (it needs permission, for example a system folder). Run the installer with permission to write there.";
             }
         }
-        if (kind != Kind.FLATPAK && a.data == null) {
-            Path d = kind == Kind.APPIMAGE ? standardData(env) : dataDirFor(env, p);
-            if (d != null) {
-                a.data(d, d.equals(standardData(env)) ? 5 : 3, d.equals(standardData(env)) ? "standard location" : "portable layout");
-            }
+        if (kind != Kind.FLATPAK) {
+            resolveData(env, a, p);
         }
         String label = kind == Kind.FLATPAK ? "Prism Launcher (Flatpak)" : "Prism Launcher " + p;
         Candidate c = new Candidate(kind, label, p, kind == Kind.FLATPAK ? null : a.data, blocked, st, List.copyOf(a.sources), a.dataSource, a.running,
                 a.pid, a.icon, a.categories, "", env.home());
         return c.withText(describeLine(env, c));
+    }
+
+    private static final Map<Path, Object[]> REMEMBERED = new java.util.HashMap<>();
+
+    public static synchronized void forgetSession() {
+        REMEMBERED.clear();
+    }
+
+    private static boolean looksLikeData(Path d) {
+        return Files.isDirectory(d) && (Files.isRegularFile(d.resolve("prismlauncher.cfg")) || Files.isDirectory(d.resolve("instances")));
+    }
+
+    private static synchronized void resolveData(Env env, Acc a, Path p) {
+        Path dir = p.getParent();
+        if (a.rank > 3 && dir != null) {
+            for (String n : a.kind == Kind.APPIMAGE ? List.of("data") : List.of("data", "UserData")) {
+                Path d = dir.resolve(n);
+                if (looksLikeData(d)) {
+                    a.data(d.toAbsolutePath().normalize(), 3, "next to the program");
+                    break;
+                }
+            }
+        }
+        if (a.rank > 4 && a.kind != Kind.APPIMAGE) {
+            Path d = dataDirFor(env, p);
+            Path std = standardData(env);
+            if (d != null && !d.equals(std) && !d.equals(envOverride(env))) {
+                a.data(d, 4, "portable layout");
+            }
+        }
+        Path over = envOverride(env);
+        if (a.rank > 5 && over != null) {
+            a.data(over, 5, "environment");
+        }
+        if (a.rank > 6) {
+            Path std = standardData(env);
+            if (std != null) {
+                a.data(std, 6, "standard location");
+            }
+        }
+        Object[] mem = REMEMBERED.get(p);
+        if (a.data != null && a.rank <= 3 && (mem == null || a.rank <= (int) mem[1])) {
+            REMEMBERED.put(p, new Object[]{a.data, a.rank, a.dataSource});
+        } else if (mem != null && (a.data == null || a.rank > (int) mem[1])) {
+            a.data = (Path) mem[0];
+            a.rank = (int) mem[1];
+            a.dataSource = mem[2] + " (remembered)";
+        }
+    }
+
+    private static Path envOverride(Env env) {
+        String over = env.var("PRISMLAUNCHER_DATA_DIR");
+        return over != null && Files.isDirectory(Path.of(over)) ? Path.of(over).toAbsolutePath().normalize() : null;
     }
 
     static String describeLine(Env env, Candidate c) {
@@ -547,12 +599,8 @@ public final class PrismLocator {
         if (realRunning) {
             map.values().removeIf(a -> a.running && a.mountOnly);
         }
-        String over = env.var("PRISMLAUNCHER_DATA_DIR");
         List<Candidate> out = new ArrayList<>();
         for (Acc a : map.values()) {
-            if (a.kind != Kind.FLATPAK && a.data == null && over != null && Files.isDirectory(Path.of(over))) {
-                a.data(Path.of(over).toAbsolutePath().normalize(), 4, "environment");
-            }
             out.add(build(env, a));
         }
         out.sort((x, y) -> Integer.compare(order(x), order(y)));

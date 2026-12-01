@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 public final class PrismMeta {
-    public static final String UID = "net.vellum";
+    public static final String UID = PrismPatchSet.SITE_UID;
     public static final String NAME = "Vellum";
     public static final String MAIN_CLASS = "vellum.launch.ClientMain";
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'+00:00'");
@@ -101,8 +101,7 @@ public final class PrismMeta {
         return "";
     }
 
-    @SuppressWarnings("unchecked")
-    public static Report seed(Path data, Pick pick, Hosts hosts, String agent, Progress progress) throws IOException {
+    public static Report seedClient(Path data, Pick pick, Hosts hosts, String agent, Progress progress) throws IOException {
         if (!Files.isDirectory(data)) {
             throw new IOException("Prism has no data folder at " + data + " yet. Start Prism once, then try again.");
         }
@@ -112,23 +111,44 @@ public final class PrismMeta {
         if (Fs.sameContent(jar, a.sha256())) {
             report.skipped("client jar already present: " + jar);
         } else {
-            pick.client().writeTo(jar, hosts, agent, (m, f) -> progress.update(m, 0.1 + 0.6 * f));
+            pick.client().writeTo(jar, hosts, agent, (m, f) -> progress.update(m, 0.1 + 0.7 * f));
             report.wrote(jar, "client jar for Prism's library folder");
         }
         registerLibrary(report, data, jar, libraryPath(pick.version()));
+        progress.update("Done", 1.0);
+        return report;
+    }
 
-        Path base = data.resolve("meta").resolve(UID);
+    @SuppressWarnings("unchecked")
+    public static Report siteMetadata(Path out, String version, List<String> mcs, Artifact a, String releaseTime) throws IOException {
+        if (!Meta.SAFE_ID.matcher(version).matches()) {
+            throw new IllegalArgumentException("bad version " + version);
+        }
+        if (mcs.isEmpty()) {
+            throw new IllegalArgumentException("at least one Minecraft version is required");
+        }
+        for (String mc : mcs) {
+            if (!Meta.SAFE_ID.matcher(mc).matches()) {
+                throw new IllegalArgumentException("bad Minecraft version " + mc);
+            }
+        }
+        if (!releaseTime.matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\+00:00")) {
+            throw new IllegalArgumentException("release time must look like 2026-03-01T12:00:00+00:00");
+        }
+        if (!a.url().startsWith("https://")) {
+            throw new IllegalArgumentException("the download address must be https");
+        }
+        Report report = new Report();
+        Path base = out.resolve("m");
         Files.createDirectories(base);
         Path indexFile = base.resolve("index.json");
         Map<String, Object> index = null;
         if (Files.isRegularFile(indexFile)) {
-            try {
-                Map<String, Object> old = Js.parseObject(Files.readString(indexFile, StandardCharsets.UTF_8), indexFile.toString());
-                if (UID.equals(old.get("uid")) && old.get("versions") instanceof List<?>) {
-                    index = old;
-                }
-            } catch (IllegalArgumentException ignored) {
+            Map<String, Object> old = Js.parseObject(Files.readString(indexFile, StandardCharsets.UTF_8), indexFile.toString());
+            if (!UID.equals(old.get("uid")) || !(old.get("versions") instanceof List<?>)) {
+                throw new IllegalArgumentException(indexFile + " is not an index for " + UID);
             }
+            index = old;
         }
         if (index == null) {
             index = new LinkedHashMap<>();
@@ -138,33 +158,23 @@ public final class PrismMeta {
             index.put("versions", new ArrayList<>());
         }
         List<Object> entries = new ArrayList<>((List<Object>) index.get("versions"));
-        boolean multi = pick.minecraft().size() > 1;
-        for (String mc : pick.minecraft()) {
-            String ident = entryId(pick.version(), mc, multi);
-            String time = pick.releaseTime().isEmpty() ? now() : pick.releaseTime();
-            for (Object o : entries) {
-                if (o instanceof Map<?, ?> m && ident.equals(m.get("version")) && m.get("releaseTime") instanceof String t) {
-                    time = t;
-                }
-            }
-            byte[] data1 = Js.write(component(pick.version(), mc, a, time, ident)).getBytes(StandardCharsets.UTF_8);
+        boolean multi = mcs.size() > 1;
+        for (String mc : mcs) {
+            String ident = entryId(version, mc, multi);
+            byte[] bytes = Js.write(component(version, mc, a, releaseTime, ident)).getBytes(StandardCharsets.UTF_8);
             Path compFile = base.resolve(ident + ".json");
-            if (!Files.isRegularFile(compFile) || !java.util.Arrays.equals(Files.readAllBytes(compFile), data1)) {
-                Fs.write(compFile, data1);
-                report.wrote(compFile, "Vellum " + ident + " component");
-            } else {
-                report.skipped("component already present: " + compFile);
-            }
+            Fs.write(compFile, bytes);
+            report.wrote(compFile, "component " + ident);
             Map<String, Object> req = new LinkedHashMap<>();
             req.put("uid", "net.minecraft");
             req.put("equals", mc);
             Map<String, Object> entry = new LinkedHashMap<>();
             entry.put("version", ident);
-            entry.put("type", isRelease(pick.version()) ? "release" : "snapshot");
-            entry.put("releaseTime", time);
+            entry.put("type", isRelease(version) ? "release" : "snapshot");
+            entry.put("releaseTime", releaseTime);
             entry.put("requires", List.of(req));
             entry.put("recommended", Boolean.FALSE);
-            entry.put("sha256", Fs.hex("SHA-256", data1));
+            entry.put("sha256", Fs.hex("SHA-256", bytes));
             entries.removeIf(o -> o instanceof Map<?, ?> m && ident.equals(m.get("version")));
             entries.add(entry);
         }
@@ -188,8 +198,14 @@ public final class PrismMeta {
         index.put("versions", new ArrayList<Object>(typed));
         Fs.write(indexFile, Js.write(index).getBytes(StandardCharsets.UTF_8));
         report.wrote(indexFile, "version list for " + UID);
-        progress.update("Done", 1.0);
         return report;
+    }
+
+    public static Artifact describeJar(Path jar, String url) throws IOException {
+        if (!Files.isRegularFile(jar) || Files.size(jar) == 0) {
+            throw new IOException(jar + " is not a usable jar.");
+        }
+        return new Artifact(jar.getFileName().toString().replaceAll("[^A-Za-z0-9._+-]", "_"), url, Fs.hex("SHA-1", jar), Fs.hex("SHA-256", jar), Files.size(jar));
     }
 
     @SuppressWarnings("unchecked")

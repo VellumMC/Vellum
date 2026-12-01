@@ -20,9 +20,9 @@ import vellum.installer.ServerInstall;
 
 public final class AppView implements Scene.Layout {
     public static final float WIDTH = 720f;
-    public static final float HEIGHT = 660f;
+    public static final float HEIGHT = 720f;
     public static final float MIN_WIDTH = 640f;
-    public static final float MIN_HEIGHT = 620f;
+    public static final float MIN_HEIGHT = 680f;
     public static final float MAX_COLUMN = 760f;
     public static final String AGENT = "vellum-installer";
 
@@ -346,7 +346,7 @@ public final class AppView implements Scene.Layout {
                 scene.post(() -> {
                     busy = false;
                     log.add(r.text());
-                    message.show(Message.Kind.SUCCESS, "Restored the original Prism", r.text());
+                    message.show(Message.Kind.SUCCESS, "Restored the original Prism", r.summaryText());
                     refreshAfterPrism(c);
                 });
             } catch (java.io.IOException | RuntimeException e) {
@@ -541,7 +541,7 @@ public final class AppView implements Scene.Layout {
         if (e == null) {
             bar.set(1f, "Done");
             log.add(r.text());
-            message.show(Message.Kind.SUCCESS, heading, r.text());
+            message.show(Message.Kind.SUCCESS, heading, r.summaryText());
         } else {
             bar.set(bar.value(), "Failed");
             log.add("Error: " + e.getMessage());
@@ -607,7 +607,7 @@ public final class AppView implements Scene.Layout {
         float ry = ay + 44 + 14;
         float avail = Math.max(60f, H - 20f - ry);
         if (message.visible) {
-            float mh = Math.min(message.preferredHeight(cw), Math.max(56f, avail - 50f));
+            float mh = Math.min(message.preferredHeight(cw), Math.max(56f, avail - 60f));
             message.bounds(x0, ry, cw, mh);
             float lh = avail - mh - 10;
             log.visible = lh >= 40f;

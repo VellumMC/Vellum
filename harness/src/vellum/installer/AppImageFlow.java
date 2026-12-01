@@ -77,8 +77,14 @@ public final class AppImageFlow {
                 return new PrismPatcher.Status(PrismPatcher.State.PARTIAL, "Prism was updated since the last patch", List.of());
             }
             Path bin = Path.of(Js.str(r, "program", true, "record"));
-            if (Files.isRegularFile(bin) && PrismPatcher.status(bin).state() == PrismPatcher.State.PATCHED) {
-                return new PrismPatcher.Status(PrismPatcher.State.PATCHED, "Patched", List.of());
+            if (Files.isRegularFile(bin)) {
+                PrismPatcher.State ps = PrismPatcher.status(bin).state();
+                if (ps == PrismPatcher.State.PATCHED) {
+                    return new PrismPatcher.Status(PrismPatcher.State.PATCHED, "Patched", List.of());
+                }
+                if (ps == PrismPatcher.State.OUTDATED) {
+                    return new PrismPatcher.Status(PrismPatcher.State.OUTDATED, "Patched (older version), update available", List.of());
+                }
             }
         } catch (IOException | RuntimeException ignored) {
         }
@@ -150,13 +156,15 @@ public final class AppImageFlow {
         boolean reuse = prev != null && sha.equals(prev.get("appImageSha256")) && Files.isDirectory(root);
         if (reuse) {
             binary = locateProgram(root);
-            reuse = binary != null;
+            reuse = binary != null && PrismPatcher.status(binary).state() == PrismPatcher.State.PATCHED;
         }
         if (reuse) {
             report.skipped("the extracted copy is already up to date: " + root);
         } else {
             if (prev != null && !sha.equals(prev.get("appImageSha256"))) {
                 report.note("Prism was updated since the last patch, so the extraction and the patch are redone.");
+            } else if (prev != null) {
+                report.note("The earlier patch was made by an older version of this installer, so the extraction and the patch are redone.");
             }
             if (Files.exists(root)) {
                 deleteTree(root);
@@ -205,9 +213,10 @@ public final class AppImageFlow {
         Path data = c.dataDir();
         if (pick != null) {
             if (data == null) {
-                report.warn("Prism has no data folder yet, so the Vellum version list was not written. Start Prism once, close it, then patch again.");
+                report.warn("No Prism data folder was found. The launcher uses Prism's default data folder, which may be a new empty one, and the Vellum client jar was not added to Prism's cache. "
+                        + "Start Prism once with its usual data folder, close it, then patch again.");
             } else {
-                report.merge(PrismMeta.seed(data, pick, hosts, agent, (m, f) -> progress.update(m, 0.55 + 0.3 * f)));
+                report.merge(PrismMeta.seedClient(data, pick, hosts, agent, (m, f) -> progress.update(m, 0.55 + 0.3 * f)));
             }
         }
         progress.update("Creating the launcher", 0.9);
@@ -254,6 +263,8 @@ public final class AppImageFlow {
         r.put("replaced", replaced);
         Fs.write(rec, Js.write(r).getBytes(StandardCharsets.UTF_8));
         report.wrote(rec, "patch record");
+        report.summary("Start Prism with " + script + " or the menu entry Prism Launcher (Vellum)." + (replaced ? " The old AppImage name starts it too." : "")
+                + (data == null ? " No data folder was found, so it uses Prism's default one." : "") + " Details are in the log.");
         report.note("Start Prism with " + script + " or the menu entry Prism Launcher (Vellum). The original AppImage was "
                 + (replaced ? "kept as " + backup + " and replaced by a script of the same name." : "not changed."));
         return report;

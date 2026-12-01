@@ -875,8 +875,8 @@ public class InstallerTest {
         MixinTestSupport.check("only the three literals changed", !d.isEmpty() && d.size() <= 22 + 10 + 10);
         int uid = PrismPatcher.find(orig, "com.mumfrey.liteloader".getBytes(StandardCharsets.ISO_8859_1)).get(0);
         byte[] want = new byte[22];
-        System.arraycopy("net.vellum".getBytes(StandardCharsets.ISO_8859_1), 0, want, 0, 10);
-        MixinTestSupport.eq("uid replaced and zero padded", java.util.Arrays.toString(want), java.util.Arrays.toString(java.util.Arrays.copyOfRange(now, uid, uid + 22)));
+        System.arraycopy("//vellummc.github.io/m".getBytes(StandardCharsets.ISO_8859_1), 0, want, 0, 22);
+        MixinTestSupport.eq("uid replaced by the 22 byte site reference", java.util.Arrays.toString(want), java.util.Arrays.toString(java.util.Arrays.copyOfRange(now, uid, uid + 22)));
         MixinTestSupport.eq("byte before and after untouched", java.util.Arrays.toString(new byte[]{orig[uid - 1], orig[uid + 22]}), java.util.Arrays.toString(new byte[]{now[uid - 1], now[uid + 22]}));
         boolean outside = true;
         List<int[]> ranges = new ArrayList<>();
@@ -1106,40 +1106,17 @@ public class InstallerTest {
         return pick(v, mcs, v.contains("-"));
     }
 
+    static Artifact siteArt(String v) throws Exception {
+        return new Artifact("vellum-client-" + v + ".jar", "https://github.com/VellumMC/Vellum/releases/download/" + v + "/vellum-client-" + v + ".jar",
+                hex("SHA-1", clientJar(v)), hex("SHA-256", clientJar(v)), clientJar(v).length);
+    }
+
     static void prismMetaTests() throws Exception {
         Path data = fresh("pdata");
         Pick p = seedPick("1.1.0", "26.3,26.2");
         Files.writeString(data.resolve("metacache"), "{\"version\":\"1\",\"entries\":[{\"base\":\"meta\",\"path\":\"net.minecraft/index.json\",\"md5sum\":\"abc\",\"etag\":\"\",\"last_changed_timestamp\":5,\"eternal\":true}]}");
-        Report r = PrismMeta.seed(data, p, LOCAL, AGENT, Progress.NONE);
-        Path idx = data.resolve("meta/net.vellum/index.json");
-        MixinTestSupport.check("index and components written", Files.isRegularFile(idx) && Files.isRegularFile(data.resolve("meta/net.vellum/1.1.0+26.3.json"))
-                && Files.isRegularFile(data.resolve("meta/net.vellum/1.1.0+26.2.json")));
-        Map<String, Object> index = json(idx);
-        MixinTestSupport.eq("index keys", "[formatVersion, uid, name, versions]", index.keySet().toString());
-        MixinTestSupport.eq("index uid", "net.vellum", index.get("uid"));
-        List<Object> vs = arr(index.get("versions"));
-        MixinTestSupport.eq("two entries for two Minecraft versions", 2, vs.size());
-        Map<String, Object> e0 = obj(vs.get(0));
-        MixinTestSupport.eq("entry keys", "[version, type, releaseTime, requires, recommended, sha256]", e0.keySet().toString());
-        for (Object o : vs) {
-            Map<String, Object> e = obj(o);
-            Path comp = data.resolve("meta/net.vellum/" + e.get("version") + ".json");
-            MixinTestSupport.eq("index sha256 matches the component file " + e.get("version"), hex("SHA-256", Files.readAllBytes(comp)), e.get("sha256"));
-            Map<String, Object> c = json(comp);
-            MixinTestSupport.eq("component keys " + e.get("version"), "[formatVersion, uid, name, version, type, releaseTime, order, mcVersion, requires, mainClass, +jvmArgs, libraries]", c.keySet().toString());
-            MixinTestSupport.eq("component version is the id", e.get("version"), c.get("version"));
-            MixinTestSupport.eq("component requires minecraft", obj(arr(c.get("requires")).get(0)).get("equals"), c.get("mcVersion"));
-            Map<String, Object> lib = obj(arr(c.get("libraries")).get(0));
-            Map<String, Object> art = obj(obj(lib.get("downloads")).get("artifact"));
-            MixinTestSupport.eq("library name", "net.vellum:vellum-client:1.1.0", lib.get("name"));
-            MixinTestSupport.eq("library path", "net/vellum/vellum-client/1.1.0/vellum-client-1.1.0.jar", art.get("path"));
-            MixinTestSupport.eq("library url is the release url", p.client().artifact().url(), art.get("url"));
-            MixinTestSupport.eq("library sha1", hex("SHA-1", clientJar("1.1.0")), art.get("sha1"));
-            MixinTestSupport.eq("main class", "vellum.launch.ClientMain", c.get("mainClass"));
-            MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"), c.get("+jvmArgs"));
-        }
-        MixinTestSupport.eq("release type", "release", e0.get("type"));
-        MixinTestSupport.eq("recommended per minecraft version", 2L, vs.stream().filter(o -> Boolean.TRUE.equals(obj(o).get("recommended"))).count());
+        Report r = PrismMeta.seedClient(data, p, LOCAL, AGENT, Progress.NONE);
+        MixinTestSupport.check("no meta files are written into Prism's data folder", !Files.exists(data.resolve("meta")));
         Path jar = data.resolve("libraries/net/vellum/vellum-client/1.1.0/vellum-client-1.1.0.jar");
         MixinTestSupport.check("client jar placed where Prism resolves the library", Files.isRegularFile(jar)
                 && hex("SHA-1", Files.readAllBytes(jar)).equals(p.client().artifact().sha1()));
@@ -1155,36 +1132,96 @@ public class InstallerTest {
         MixinTestSupport.eq("cache entry eternal", Boolean.TRUE, mine.get("eternal"));
         MixinTestSupport.check("cache entry for meta untouched", "abc".equals(obj(ents.get(0)).get("md5sum")));
         MixinTestSupport.check("cache was backed up", Files.list(data).anyMatch(x -> x.getFileName().toString().startsWith("metacache.vellum-backup-")));
-        MixinTestSupport.check("report names the files", r.text().contains(idx.toString()) && r.text().contains(jar.toString()) && r.text().contains("metacache"));
-
-        String first = read(idx);
-        Report r2 = PrismMeta.seed(data, p, LOCAL, AGENT, Progress.NONE);
-        MixinTestSupport.eq("re-seeding keeps the index identical", first, read(idx));
+        MixinTestSupport.check("report names the files", r.text().contains(jar.toString()) && r.text().contains("metacache"));
+        Report r2 = PrismMeta.seedClient(data, p, LOCAL, AGENT, Progress.NONE);
         MixinTestSupport.check("re-seeding skips the jar", r2.text().contains("client jar already present"));
-        Pick older = seedPick("1.0.0", "26.2");
-        PrismMeta.seed(data, older, LOCAL, AGENT, Progress.NONE);
-        List<Object> vs2 = arr(json(idx).get("versions"));
-        MixinTestSupport.eq("older version merged", 3, vs2.size());
-        MixinTestSupport.eq("newest first", "1.1.0+26.3", obj(vs2.get(0)).get("version"));
-        MixinTestSupport.eq("one recommended per minecraft version", List.of(true, true, false), vs2.stream().map(o -> obj(o).get("recommended")).toList());
-        Pick rc = seedPick("1.2.0-rc1", "26.3");
-        PrismMeta.seed(data, rc, LOCAL, AGENT, Progress.NONE);
-        List<Object> vs3 = arr(json(idx).get("versions"));
-        MixinTestSupport.eq("snapshot type for a prerelease", "snapshot", vs3.stream().map(Object::toString).filter(x -> x.contains("1.2.0-rc1")).findFirst().map(x -> "snapshot").orElse(""));
-        MixinTestSupport.eq("a prerelease is never recommended", false, vs3.stream().filter(o -> "1.2.0-rc1".equals(obj(o).get("version"))).map(o -> obj(o).get("recommended")).findFirst().orElse(true));
-
         Path bad = fresh("pdata");
         Files.writeString(bad.resolve("metacache"), "not json");
-        Report rb = PrismMeta.seed(bad, older, LOCAL, AGENT, Progress.NONE);
-        MixinTestSupport.check("invalid metacache left alone with a warning", read(bad.resolve("metacache")).equals("not json") && rb.warnings().size() == 1
-                && Files.isRegularFile(bad.resolve("meta/net.vellum/index.json")));
+        Report rb = PrismMeta.seedClient(bad, seedPick("1.0.0", "26.2"), LOCAL, AGENT, Progress.NONE);
+        MixinTestSupport.check("invalid metacache left alone with a warning", read(bad.resolve("metacache")).equals("not json") && rb.warnings().size() == 1);
         Path none = fresh("pdata").resolve("missing");
-        fails("missing data folder reported", thrown(() -> PrismMeta.seed(none, older, LOCAL, AGENT, Progress.NONE)), "Start Prism once");
+        fails("missing data folder reported", thrown(() -> PrismMeta.seedClient(none, p, LOCAL, AGENT, Progress.NONE)), "Start Prism once");
         Pick broken = new Pick("1.0.0", "release", List.of("26.2"), JarSource.remote(new Artifact("vellum-client-1.0.0.jar", base + "/f/vellum-client-1.0.0.jar",
-                "0".repeat(40), "0".repeat(64), older.client().artifact().size())), older.server(), false);
+                "0".repeat(40), "0".repeat(64), p.client().artifact().size())), p.server(), false);
         Path bd = fresh("pdata");
-        fails("a bad jar aborts seeding", thrown(() -> PrismMeta.seed(bd, broken, LOCAL, AGENT, Progress.NONE)), "SHA-256");
-        MixinTestSupport.check("a bad jar leaves no meta", !Files.exists(bd.resolve("meta")));
+        fails("a bad jar aborts seeding", thrown(() -> PrismMeta.seedClient(bd, broken, LOCAL, AGENT, Progress.NONE)), "SHA-256");
+
+        String uid = "//vellummc.github.io/m";
+        MixinTestSupport.eq("site uid has the length of the replaced literal", 22, uid.length());
+        Path out = fresh("site");
+        Artifact art = siteArt("1.1.0");
+        Report sr = PrismMeta.siteMetadata(out, "1.1.0", List.of("26.3", "26.2"), art, "2026-03-01T12:00:00+00:00");
+        Path idx = out.resolve("m/index.json");
+        MixinTestSupport.check("index and components written under m/", Files.isRegularFile(idx) && Files.isRegularFile(out.resolve("m/1.1.0+26.3.json"))
+                && Files.isRegularFile(out.resolve("m/1.1.0+26.2.json")));
+        Map<String, Object> index = json(idx);
+        MixinTestSupport.eq("index keys", "[formatVersion, uid, name, versions]", index.keySet().toString());
+        MixinTestSupport.eq("index uid is the site uid", uid, index.get("uid"));
+        MixinTestSupport.eq("index name", "Vellum", index.get("name"));
+        List<Object> vs = arr(index.get("versions"));
+        MixinTestSupport.eq("two entries for two Minecraft versions", 2, vs.size());
+        MixinTestSupport.eq("entry keys", "[version, type, releaseTime, requires, recommended, sha256]", obj(vs.get(0)).keySet().toString());
+        for (Object o : vs) {
+            Map<String, Object> e = obj(o);
+            Path comp = out.resolve("m/" + e.get("version") + ".json");
+            MixinTestSupport.eq("index sha256 matches the component file " + e.get("version"), hex("SHA-256", Files.readAllBytes(comp)), e.get("sha256"));
+            Map<String, Object> c = json(comp);
+            MixinTestSupport.eq("component keys " + e.get("version"), "[formatVersion, uid, name, version, type, releaseTime, order, mcVersion, requires, mainClass, +jvmArgs, libraries]", c.keySet().toString());
+            MixinTestSupport.eq("component uid is the site uid", uid, c.get("uid"));
+            MixinTestSupport.eq("component version is the id", e.get("version"), c.get("version"));
+            MixinTestSupport.eq("component requires minecraft", obj(arr(c.get("requires")).get(0)).get("equals"), c.get("mcVersion"));
+            Map<String, Object> lib = obj(arr(c.get("libraries")).get(0));
+            Map<String, Object> artifact = obj(obj(lib.get("downloads")).get("artifact"));
+            MixinTestSupport.eq("library name", "net.vellum:vellum-client:1.1.0", lib.get("name"));
+            MixinTestSupport.eq("library path", "net/vellum/vellum-client/1.1.0/vellum-client-1.1.0.jar", artifact.get("path"));
+            MixinTestSupport.eq("library url is the release url", art.url(), artifact.get("url"));
+            MixinTestSupport.eq("library sha1", hex("SHA-1", clientJar("1.1.0")), artifact.get("sha1"));
+            MixinTestSupport.eq("main class", "vellum.launch.ClientMain", c.get("mainClass"));
+            MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"), c.get("+jvmArgs"));
+        }
+        MixinTestSupport.eq("recommended per minecraft version", 2L, vs.stream().filter(o -> Boolean.TRUE.equals(obj(o).get("recommended"))).count());
+        MixinTestSupport.check("report names the files", sr.text().contains(idx.toString()));
+        String first = read(idx);
+        PrismMeta.siteMetadata(out, "1.1.0", List.of("26.3", "26.2"), art, "2026-03-01T12:00:00+00:00");
+        MixinTestSupport.eq("same inputs give the same index", first, read(idx));
+        PrismMeta.siteMetadata(out, "1.0.0", List.of("26.2"), siteArt("1.0.0"), "2026-02-01T00:00:00+00:00");
+        List<Object> vs2 = arr(json(idx).get("versions"));
+        MixinTestSupport.eq("older version merged and the newer ones kept", List.of("1.1.0+26.3", "1.1.0+26.2", "1.0.0"), vs2.stream().map(o -> obj(o).get("version")).toList());
+        MixinTestSupport.eq("one recommended per minecraft version", List.of(true, true, false), vs2.stream().map(o -> obj(o).get("recommended")).toList());
+        PrismMeta.siteMetadata(out, "1.2.0-rc1", List.of("26.3"), siteArt("1.2.0-rc1"), "2026-04-01T00:00:00+00:00");
+        List<Object> vs3 = arr(json(idx).get("versions"));
+        MixinTestSupport.eq("newest first with the prerelease on top", "1.2.0-rc1", obj(vs3.get(0)).get("version"));
+        MixinTestSupport.eq("a prerelease is a snapshot and never recommended", "snapshot|false", obj(vs3.get(0)).get("type") + "|" + obj(vs3.get(0)).get("recommended"));
+        fails("bad version refused", thrown(() -> PrismMeta.siteMetadata(fresh("site"), "../x", List.of("26.3"), art, "2026-03-01T12:00:00+00:00")), "bad version");
+        fails("no minecraft version refused", thrown(() -> PrismMeta.siteMetadata(fresh("site"), "1.0", List.of(), art, "2026-03-01T12:00:00+00:00")), "Minecraft");
+        fails("bad time refused", thrown(() -> PrismMeta.siteMetadata(fresh("site"), "1.0", List.of("26.3"), art, "yesterday")), "release time");
+        fails("http url refused", thrown(() -> PrismMeta.siteMetadata(fresh("site"), "1.0", List.of("26.3"), new Artifact("a.jar", "http://x/a.jar", art.sha1(), art.sha256(), art.size()), "2026-03-01T12:00:00+00:00")), "https");
+        Path foreign = fresh("site");
+        Files.createDirectories(foreign.resolve("m"));
+        Files.writeString(foreign.resolve("m/index.json"), "{\"formatVersion\":1,\"uid\":\"other\",\"versions\":[]}");
+        fails("a foreign index is refused", thrown(() -> PrismMeta.siteMetadata(foreign, "1.0", List.of("26.3"), art, "2026-03-01T12:00:00+00:00")), "not an index");
+        Path jarFile = fresh("jars").resolve("vellum-client-2.0.0.jar");
+        Files.write(jarFile, clientJar("2.0.0"));
+        Artifact described = PrismMeta.describeJar(jarFile, "https://github.com/x/y/releases/download/2.0.0/vellum-client-2.0.0.jar");
+        MixinTestSupport.check("jar described", described.size() == clientJar("2.0.0").length && described.sha1().equals(hex("SHA-1", clientJar("2.0.0"))) && described.name().equals("vellum-client-2.0.0.jar"));
+
+        Path cliOut = fresh("sitecli");
+        StringBuilder o = new StringBuilder();
+        StringBuilder e = new StringBuilder();
+        String url = "https://github.com/VellumMC/Vellum/releases/download/2.0.0/vellum-client-2.0.0.jar";
+        MixinTestSupport.eq("site meta cli", 0, cli2(o, e, linux(cliOut, cliOut, Map.of()), null, "--cli", "prism-site-meta", "--out", cliOut.toString(), "--version", "2.0.0", "--mc", "26.3", "--mc", "26.2",
+                "--jar", jarFile.toString(), "--url", url, "--release-time", "2026-05-01T00:00:00+00:00"));
+        MixinTestSupport.check("cli wrote both Minecraft versions with the release url", Files.isRegularFile(cliOut.resolve("m/2.0.0+26.3.json")) && Files.isRegularFile(cliOut.resolve("m/2.0.0+26.2.json"))
+                && read(cliOut.resolve("m/2.0.0+26.3.json")).contains(url) && o.toString().contains("Done."));
+        MixinTestSupport.eq("site meta cli merges the next release", 0, cli2(o, e, linux(cliOut, cliOut, Map.of()), null, "--cli", "prism-site-meta", "--out", cliOut.toString(), "--version", "2.1.0", "--mc", "26.3",
+                "--jar", jarFile.toString(), "--url", url, "--release-time", "2026-06-01T00:00:00+00:00"));
+        MixinTestSupport.eq("merged index keeps older versions", List.of("2.1.0", "2.0.0+26.3", "2.0.0+26.2"), arr(json(cliOut.resolve("m/index.json")).get("versions")).stream().map(x -> obj(x).get("version")).toList());
+        MixinTestSupport.eq("site meta cli without jar", 2, cli2(o, e, linux(cliOut, cliOut, Map.of()), null, "--cli", "prism-site-meta", "--out", cliOut.toString(), "--version", "1", "--mc", "26.3", "--url", url));
+        MixinTestSupport.eq("site meta cli without mc", 2, cli2(o, e, linux(cliOut, cliOut, Map.of()), null, "--cli", "prism-site-meta", "--out", cliOut.toString(), "--version", "1", "--jar", jarFile.toString(), "--url", url));
+        e.setLength(0);
+        MixinTestSupport.eq("site meta cli with a bad time", 1, cli2(o, e, linux(cliOut, cliOut, Map.of()), null, "--cli", "prism-site-meta", "--out", cliOut.toString(), "--version", "3.0.0", "--mc", "26.3",
+                "--jar", jarFile.toString(), "--url", url, "--release-time", "soon"));
+        MixinTestSupport.check("and says why", e.toString().contains("release time"));
     }
 
     static void flowTests() throws Exception {
@@ -1199,7 +1236,7 @@ public class InstallerTest {
         PrismLocator.Candidate c = PrismLocator.detect(env).get(0);
         Report r = PrismFlow.patch(NOTHING, AGENT, c, p, Progress.NONE);
         MixinTestSupport.check("flow patched the program", PrismPatcher.status(prog).state() == PrismPatcher.State.PATCHED);
-        MixinTestSupport.check("flow wrote the meta with no network", Files.isRegularFile(data.resolve("meta/net.vellum/0.0.1-test.json"))
+        MixinTestSupport.check("flow placed the jar with no network and wrote no meta files", !Files.exists(data.resolve("meta"))
                 && Files.isRegularFile(data.resolve("libraries/net/vellum/vellum-client/0.0.1-test/vellum-client-0.0.1-test.jar")));
         MixinTestSupport.check("report names files, steps and the restart note", r.text().contains(prog.toAbsolutePath().normalize().toString())
                 && r.text().contains(PrismPatcher.backupOf(prog.toAbsolutePath().normalize()).toString()) && r.text().contains("Install Loader, Vellum")
@@ -1237,7 +1274,7 @@ public class InstallerTest {
         out.setLength(0);
         MixinTestSupport.eq("patch auto", 0, cli2(out, err, cenv, bd, "--cli", "prism-patch", "--prism", "auto", "--offline"));
         MixinTestSupport.check("patch output names the backup", out.toString().contains(".vellum-orig") && out.toString().contains("Done."));
-        MixinTestSupport.check("patched", PrismPatcher.status(cprog).state() == PrismPatcher.State.PATCHED && Files.isRegularFile(cdata.resolve("meta/net.vellum/index.json")));
+        MixinTestSupport.check("patched", PrismPatcher.status(cprog).state() == PrismPatcher.State.PATCHED && Files.isRegularFile(cdata.resolve("libraries/net/vellum/vellum-client/0.0.1-test/vellum-client-0.0.1-test.jar")));
         out.setLength(0);
         MixinTestSupport.eq("patch again is fine", 0, cli2(out, err, cenv, bd, "--cli", "prism-patch", "--prism", cprog.toString(), "--offline"));
         MixinTestSupport.check("second patch says so", out.toString().contains("Already patched"));
@@ -1424,7 +1461,13 @@ public class InstallerTest {
         List<PrismLocator.Candidate> back = PrismLocator.refreshRunning(fx.env(), now);
         MixinTestSupport.check("refresh clears it again", !back.get(0).running());
         Files.delete(fx.home().resolve(".local/share/applications/org.prismlauncher.PrismLauncher.desktop"));
+        Files.writeString(fx.data().resolve("prismlauncher.cfg"), "[General]\n");
+        PrismLocator.forgetSession();
+        PrismLocator.Candidate beside = PrismLocator.detect(fx.env()).get(0);
+        MixinTestSupport.check("a data folder next to the AppImage is found", beside.dataDir().equals(fx.data().toAbsolutePath().normalize()) && beside.dataSource().equals("next to the program"));
+        Files.delete(fx.data().resolve("prismlauncher.cfg"));
         Path std = Files.createDirectories(fx.home().resolve(".local/share/PrismLauncher"));
+        PrismLocator.forgetSession();
         PrismLocator.Candidate noDesk = PrismLocator.detect(fx.env()).get(0);
         MixinTestSupport.check("standard location when nothing else knows", noDesk.dataDir().equals(std.toAbsolutePath().normalize()) && noDesk.dataSource().equals("standard location"));
         MixinTestSupport.check("a running Prism not on disk is blocked", PrismLocator.detect(fx.env().withProcs(() -> List.of(proc(5, 1, null, fx.home(), "/tmp/.mount_PrismLq/bin/prismlauncher"))))
@@ -1465,7 +1508,7 @@ public class InstallerTest {
         MixinTestSupport.check("extracted program patched", PrismPatcher.status(bin).state() == PrismPatcher.State.PATCHED && Files.isRegularFile(PrismPatcher.backupOf(bin)));
         MixinTestSupport.check("the original AppImage is untouched", java.util.Arrays.equals(imgBytes, Files.readAllBytes(fx.image())) && Files.getPosixFilePermissions(fx.image()).toString().equals(perms)
                 && Files.getLastModifiedTime(fx.image()).toMillis() == mtime && !Files.exists(AppImageFlow.backupOf(fx.image())));
-        MixinTestSupport.check("metadata seeded into the detected data dir", Files.isRegularFile(fx.data().resolve("meta/net.vellum/index.json"))
+        MixinTestSupport.check("client jar placed in the detected data dir and no meta written", !Files.exists(fx.data().resolve("meta"))
                 && Files.isRegularFile(fx.data().resolve("libraries/net/vellum/vellum-client/0.0.1-test/vellum-client-0.0.1-test.jar")));
         Path script = fx.appDir().resolve("Prism-Vellum.sh");
         String st = read(script);
@@ -1594,6 +1637,140 @@ public class InstallerTest {
         return out.toString();
     }
 
+
+    static byte[] applySet(byte[] orig, List<PrismPatchSet.Target> set) {
+        byte[] out = orig.clone();
+        for (PrismPatchSet.Target t : set) {
+            for (int pos : PrismPatcher.find(orig, t.old())) {
+                java.util.Arrays.fill(out, pos, pos + t.old().length, (byte) 0);
+                System.arraycopy(t.replacement(), 0, out, pos, t.replacement().length);
+            }
+        }
+        return out;
+    }
+
+    static void legacyInstall(Path f, byte[] orig) throws Exception {
+        byte[] old = applySet(orig, PrismPatchSet.legacy());
+        Files.write(PrismPatcher.backupOf(f), orig);
+        Files.write(f, old);
+        Map<String, Object> rec = new java.util.LinkedHashMap<>();
+        rec.put("formatVersion", 1L);
+        rec.put("file", f.getFileName().toString());
+        rec.put("originalSha256", hex("SHA-256", orig));
+        rec.put("patchedSha256", hex("SHA-256", old));
+        rec.put("installerVersion", "old");
+        rec.put("time", "2026-01-01T00:00:00Z");
+        rec.put("patches", List.of());
+        Files.writeString(PrismPatcher.recordOf(f), toJson(rec));
+    }
+
+    static String toJson(Map<String, Object> m) {
+        StringBuilder sb = new StringBuilder("{");
+        boolean first = true;
+        for (var e : m.entrySet()) {
+            sb.append(first ? "" : ",").append('"').append(e.getKey()).append("\":");
+            Object v = e.getValue();
+            sb.append(v instanceof String x ? "\"" + x + "\"" : v instanceof List ? "[]" : String.valueOf(v));
+            first = false;
+        }
+        return sb.append("}").toString();
+    }
+
+    static void outdatedTests() throws Exception {
+        byte[] orig = binary(41, true, 1, 1, true);
+        Path f = prog(fresh("old"), "prismlauncher", orig, true);
+        legacyInstall(f, orig);
+        PrismPatcher.Status st = PrismPatcher.status(f);
+        MixinTestSupport.check("a program patched with the old set is recognised", st.state() == PrismPatcher.State.OUTDATED && st.summary().equals("Patched (older version), update available"));
+        MixinTestSupport.check("the old uid is there", new String(Files.readAllBytes(f), StandardCharsets.ISO_8859_1).contains("net.vellum"));
+        PrismPatcher.Result r = PrismPatcher.patch(f, "9.9");
+        byte[] now = Files.readAllBytes(f);
+        MixinTestSupport.check("the update applies the new set to the saved original", r.changed() && java.util.Arrays.equals(now, applySet(orig, PrismPatchSet.standard()))
+                && PrismPatcher.status(f).state() == PrismPatcher.State.PATCHED && new String(now, StandardCharsets.ISO_8859_1).contains("//vellummc.github.io/m")
+                && !new String(now, StandardCharsets.ISO_8859_1).contains("net.vellum"));
+        MixinTestSupport.check("the backup is untouched", java.util.Arrays.equals(orig, Files.readAllBytes(PrismPatcher.backupOf(f))));
+        var rec = json(PrismPatcher.recordOf(f));
+        MixinTestSupport.check("record carries the patch set and the new hash", rec.get("patchSet").equals(2L) && rec.get("patchedSha256").equals(hex("SHA-256", now)) && rec.get("originalSha256").equals(hex("SHA-256", orig)));
+        PrismPatcher.restore(f);
+        MixinTestSupport.check("restore after the update gives the original", java.util.Arrays.equals(orig, Files.readAllBytes(f)));
+
+        Path g = prog(fresh("old"), "prismlauncher", orig, true);
+        legacyInstall(g, orig);
+        Files.delete(PrismPatcher.backupOf(g));
+        fails("an old patch without its backup cannot be updated", thrown(() -> PrismPatcher.patch(g, "1")), "backup is missing");
+        Path h = prog(fresh("old"), "prismlauncher", orig, true);
+        legacyInstall(h, orig);
+        Files.write(PrismPatcher.backupOf(h), "x".getBytes());
+        fails("a tampered backup stops the update", thrown(() -> PrismPatcher.patch(h, "1")), "does not match");
+        Path k = prog(fresh("old"), "prismlauncher", orig, true);
+        legacyInstall(k, orig);
+        byte[] changed = Files.readAllBytes(k);
+        changed[5] ^= 1;
+        Files.write(k, changed);
+        MixinTestSupport.check("a changed old program is not classified as outdated update source", PrismPatcher.status(k).state() == PrismPatcher.State.OUTDATED);
+        fails("a changed old program is not updated", thrown(() -> PrismPatcher.patch(k, "1")), "not the version this installer patched");
+
+        RUNS.set(0);
+        Pick pk = bundled("0.0.1-test", "26.3").pick(null);
+        Fx fx = appFixture("aold", fakeExtract(0, false), PrismProcs.none());
+        PrismFlow.patch(NOTHING, AGENT, only(fx.env()), pk, fx.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        Path bin = fx.appDir().resolve("PrismLauncher-Vellum/squashfs-root/shared/bin/prismlauncher");
+        byte[] extractedOrig = Files.readAllBytes(PrismPatcher.backupOf(bin));
+        Files.delete(bin);
+        Files.delete(PrismPatcher.backupOf(bin));
+        Files.delete(PrismPatcher.recordOf(bin));
+        Files.write(bin, extractedOrig);
+        legacyInstall(bin, extractedOrig);
+        PrismLocator.Candidate c = only(fx.env());
+        MixinTestSupport.check("an AppImage patched the old way shows the update", c.status().state() == PrismPatcher.State.OUTDATED && c.canPatch()
+                && c.shortStatus().equals("older patch, update available") && c.statusLine().startsWith("Patched (older version), update available. Patch will redo it"));
+        Report rep = PrismFlow.patch(NOTHING, AGENT, c, pk, fx.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        MixinTestSupport.check("the extraction and patch are redone in the same folder", RUNS.get() == 2 && rep.text().contains("older version of this installer") && only(fx.env()).patched()
+                && new String(Files.readAllBytes(bin), StandardCharsets.ISO_8859_1).contains("//vellummc.github.io/m"));
+    }
+
+    static void stickyTests() throws Exception {
+        PrismLocator.forgetSession();
+        Fx fx = appFixture("sticky", PrismProcs.noRunner(), PrismProcs.none());
+        Files.delete(fx.home().resolve(".local/share/applications/org.prismlauncher.PrismLauncher.desktop"));
+        Files.delete(fx.data());
+        Path procData = Files.createDirectories(fx.home().resolve("elsewhere/pdata"));
+        PrismProcs.Reader procs = () -> List.of(proc(10, 1, fx.image(), fx.home(), fx.image().toString(), "-d", procData.toString()));
+        PrismLocator.Candidate seen = PrismLocator.detect(fx.env().withProcs(procs)).get(0);
+        MixinTestSupport.check("process evidence", seen.dataDir().equals(procData.toAbsolutePath().normalize()) && seen.dataSource().equals("process argument"));
+        PrismLocator.Candidate later = PrismLocator.detect(fx.env()).get(0);
+        MixinTestSupport.check("the data folder is remembered after the process ends", later.dataDir().equals(procData.toAbsolutePath().normalize())
+                && later.dataSource().equals("process argument (remembered)") && !later.running());
+        Path desk = Files.createDirectories(fx.home().resolve(".local/share/applications")).resolve("org.prismlauncher.PrismLauncher.desktop");
+        Path other = Files.createDirectories(fx.home().resolve("elsewhere/ddata"));
+        Files.writeString(desk, "[Desktop Entry]\nName=Prism\nExec=\"" + fx.image() + "\" -d \"" + other + "\"\n");
+        PrismLocator.Candidate both = PrismLocator.detect(fx.env()).get(0);
+        MixinTestSupport.check("a process argument still beats the desktop entry from memory", both.dataDir().equals(procData.toAbsolutePath().normalize()));
+        PrismLocator.forgetSession();
+        PrismLocator.Candidate fresh = PrismLocator.detect(fx.env()).get(0);
+        MixinTestSupport.check("without memory the desktop entry wins", fresh.dataDir().equals(other.toAbsolutePath().normalize()) && fresh.dataSource().equals("desktop entry"));
+        Files.delete(desk);
+        PrismLocator.forgetSession();
+        MixinTestSupport.check("no evidence at all means no data folder and a clear status line", PrismLocator.detect(fx.env()).get(0).dataDir() == null
+                && PrismLocator.detect(fx.env()).get(0).statusLine().contains("No data folder was found, so the launcher will use Prism's default data folder."));
+        Path userData = Files.createDirectories(fx.appDir().resolve("UserData/instances"));
+        Path nhome = fresh("stickyn");
+        Path nativeProg = prog(nhome, "PrismLauncher/bin/prismlauncher", binary(51, true, 1, 1, false), true);
+        Path binDir = nativeProg.getParent();
+        Files.createDirectories(binDir.resolve("data/instances"));
+        PrismLocator.Env ne = PrismLocator.Env.of("Linux", nhome, Files.createDirectories(nhome.getParent().resolve("rootn")), Map.of());
+        PrismLocator.Candidate nc = PrismLocator.detect(ne).stream().filter(x -> x.program().equals(nativeProg.toAbsolutePath().normalize())).findFirst().orElse(null);
+        MixinTestSupport.check("a data folder next to a native program is found", nc != null && nc.dataDir().equals(binDir.resolve("data").toAbsolutePath().normalize()) && nc.dataSource().equals("next to the program"));
+        Fx nodata = appFixture("sticky2", fakeExtract(0, false), PrismProcs.none());
+        Files.delete(nodata.home().resolve(".local/share/applications/org.prismlauncher.PrismLauncher.desktop"));
+        Files.delete(nodata.data());
+        PrismLocator.forgetSession();
+        Report rr = PrismFlow.patch(NOTHING, AGENT, only(nodata.env()), bundled("0.0.1-test", "26.3").pick(null), nodata.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        MixinTestSupport.check("patching without a data folder warns loudly", rr.warnings().size() == 1 && rr.warnings().get(0).contains("default data folder")
+                && rr.summaryText().contains("default one"));
+        PrismLocator.forgetSession();
+    }
+
     static void realBinaryTest() throws Exception {
         String given = System.getenv("VELLUM_TEST_PRISM_BINARY");
         Path real = given == null || given.isBlank() ? null : Path.of(given);
@@ -1706,6 +1883,14 @@ public class InstallerTest {
             });
             MixinTestSupport.run("appimage", () -> {
                 appImagePatchTests();
+                return null;
+            });
+            MixinTestSupport.run("outdated", () -> {
+                outdatedTests();
+                return null;
+            });
+            MixinTestSupport.run("sticky", () -> {
+                stickyTests();
                 return null;
             });
             MixinTestSupport.run("running", () -> {

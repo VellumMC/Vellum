@@ -27,9 +27,19 @@ public final class PrismPatchSet {
         return s.getBytes(StandardCharsets.ISO_8859_1);
     }
 
-    public static List<Target> standard() {
+    public static final int CURRENT = 2;
+    public static final String SITE_UID = "//vellummc.github.io/m";
+
+    public static List<Target> legacy() {
         return List.of(
                 new Target("component uid", b("com.mumfrey.liteloader"), b("net.vellum"), 1, true),
+                new Target("display name", b("LiteLoader"), b("Vellum"), 1, true),
+                new Target("icon key", b("liteloader"), b("loadermods"), 1, false));
+    }
+
+    public static List<Target> standard() {
+        return List.of(
+                new Target("component uid", b("com.mumfrey.liteloader"), b(SITE_UID), 1, true),
                 new Target("display name", b("LiteLoader"), b("Vellum"), 1, true),
                 new Target("icon key", b("liteloader"), b("loadermods"), 1, false));
     }

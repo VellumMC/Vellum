@@ -18,7 +18,7 @@ import java.util.Set;
 
 public final class PrismPatcher {
     public enum State {
-        UNPATCHED, PATCHED, PARTIAL, UNSUPPORTED
+        UNPATCHED, PATCHED, PARTIAL, UNSUPPORTED, OUTDATED
     }
 
     public record Status(State state, String summary, List<String> details) {
@@ -104,9 +104,20 @@ public final class PrismPatcher {
         return new Status(State.UNSUPPORTED, "Cannot patch: " + why, details);
     }
 
+    public static Status classify(byte[] data) {
+        Status st = analyze(data, PrismPatchSet.standard());
+        if (st.state() == State.UNSUPPORTED || st.state() == State.PARTIAL) {
+            Status old = analyze(data, PrismPatchSet.legacy());
+            if (old.state() == State.PATCHED) {
+                return new Status(State.OUTDATED, "Patched (older version), update available", old.details());
+            }
+        }
+        return st;
+    }
+
     public static Status status(Path file) {
         try {
-            return analyze(read(file), PrismPatchSet.standard());
+            return classify(read(file));
         } catch (IOException e) {
             return new Status(State.UNSUPPORTED, "Cannot patch: " + e.getMessage(), List.of());
         }
@@ -181,10 +192,13 @@ public final class PrismPatcher {
     public static Result patch(Path file, String installerVersion) throws IOException {
         byte[] data = read(file);
         List<PrismPatchSet.Target> targets = PrismPatchSet.standard();
-        Status st = analyze(data, targets);
+        Status st = classify(data);
         List<String> lines = new ArrayList<>();
         Path backup = backupOf(file);
         Path rec = recordOf(file);
+        if (st.state() == State.OUTDATED) {
+            return upgrade(file, data, installerVersion);
+        }
         if (st.state() == State.PATCHED) {
             lines.add("Already patched, nothing changed: " + file);
             return new Result(file, backup, rec, false, lines);
@@ -242,6 +256,7 @@ public final class PrismPatcher {
             }
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("formatVersion", 1L);
+            r.put("patchSet", (long) PrismPatchSet.CURRENT);
             r.put("file", file.getFileName().toString());
             r.put("originalSha256", origSha);
             r.put("patchedSha256", patchedSha);
@@ -265,6 +280,69 @@ public final class PrismPatcher {
         }
         lines.add("Wrote patched program: " + file);
         lines.add("Wrote backup of the original: " + backup);
+        lines.add("Wrote patch record: " + rec);
+        return new Result(file, backup, rec, true, lines);
+    }
+
+    static Result upgrade(Path file, byte[] data, String installerVersion) throws IOException {
+        Path backup = backupOf(file);
+        Path rec = recordOf(file);
+        if (!Files.isRegularFile(backup) || !Files.isRegularFile(rec)) {
+            throw new IOException("The program " + file + " was patched by an older installer and its backup is missing, so it cannot be updated. "
+                    + "Reinstall Prism, then patch again.");
+        }
+        Map<String, Object> r = readRecord(rec);
+        String origSha = Js.str(r, "originalSha256", true, rec.toString());
+        byte[] original = Files.readAllBytes(backup);
+        if (!sha256(original).equals(origSha)) {
+            throw new IOException("The backup " + backup + " does not match its record, it was changed. Nothing was changed.");
+        }
+        if (!sha256(data).equals(Js.str(r, "patchedSha256", true, rec.toString()))) {
+            throw new IOException("The program " + file + " is not the version this installer patched, so it is not updated. Nothing was changed.");
+        }
+        checkWritable(file);
+        List<String> lines = new ArrayList<>();
+        byte[] out = original.clone();
+        List<Object> applied = new ArrayList<>();
+        for (PrismPatchSet.Target t : PrismPatchSet.standard()) {
+            List<Integer> pos = find(original, t.old());
+            if (pos.size() != t.expected()) {
+                lines.add("Skipped " + t.label() + ": found " + pos.size() + " of " + t.oldText() + ", expected " + t.expected());
+                continue;
+            }
+            for (int p : pos) {
+                byte[] pad = padded(t);
+                System.arraycopy(pad, 0, out, p, pad.length);
+                Map<String, Object> a = new LinkedHashMap<>();
+                a.put("label", t.label());
+                a.put("old", t.oldText());
+                a.put("new", t.newText());
+                a.put("offset", (long) p);
+                applied.add(a);
+            }
+            lines.add("Patched " + t.label() + ": " + t.oldText() + " to " + t.newText());
+        }
+        String patchedSha = sha256(out);
+        Map<String, Object> n = new LinkedHashMap<>();
+        n.put("formatVersion", 1L);
+        n.put("patchSet", (long) PrismPatchSet.CURRENT);
+        n.put("file", file.getFileName().toString());
+        n.put("originalSha256", origSha);
+        n.put("patchedSha256", patchedSha);
+        n.put("installerVersion", installerVersion);
+        n.put("time", Instant.now().toString());
+        n.put("patches", applied);
+        try {
+            writeAtomic(rec, Js.write(n).getBytes(StandardCharsets.UTF_8), file);
+            writeAtomic(file, out, file);
+            if (!sha256(Files.readAllBytes(file)).equals(patchedSha)) {
+                writeAtomic(file, data, file);
+                throw new IOException("The patched file did not verify after writing, the previous version was put back.");
+            }
+        } catch (IOException e) {
+            throw friendly(file, e);
+        }
+        lines.add("Updated the older patch of " + file + " to the current patch set.");
         lines.add("Wrote patch record: " + rec);
         return new Result(file, backup, rec, true, lines);
     }

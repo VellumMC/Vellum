@@ -11,7 +11,7 @@ import java.util.Set;
 
 public final class Cli {
     public static final String USER_AGENT = "vellum-installer";
-    private static final Set<String> VALUE_FLAGS = Set.of("--cli", "--mc", "--dir", "--out", "--version", "--prism");
+    private static final Set<String> VALUE_FLAGS = Set.of("--cli", "--mc", "--dir", "--out", "--version", "--prism", "--jar", "--url", "--release-time");
     private static final Set<String> SWITCHES = Set.of("--offline", "--download-server", "--accept-eula", "--list", "--help", "--prereleases", "--force-running",
             "--replace-original");
 
@@ -37,6 +37,7 @@ public final class Cli {
                 "  --cli prism-status [--prism auto|<path>]",
                 "  --cli prism-patch --prism auto|<path> [--mc <minecraft>] [--version <vellum>] [--offline] [--replace-original] [--force-running]",
                 "  --cli prism-restore --prism <path>",
+                "  --cli prism-site-meta --out <dir> --version <vellum> --mc <minecraft> [--mc ...] --jar <client jar> --url <https release url> [--release-time <time>]",
                 "  --render <file.png> [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown] [--scale 1|2]",
                 "Exit codes: 0 success, 1 error, 2 wrong arguments, 3 Prism is running (prism-patch).");
     }
@@ -51,6 +52,7 @@ public final class Cli {
 
     public static int run(String[] args, PrintStream out, PrintStream err, Hosts hosts, Bundled bundled, PrismLocator.Env env) {
         Map<String, String> values = new HashMap<>();
+        List<String> mcList = new ArrayList<>();
         Set<String> flags = new java.util.HashSet<>();
         List<String> problems = new ArrayList<>();
         for (int i = 0; i < args.length; i++) {
@@ -62,6 +64,9 @@ public final class Cli {
                     problems.add(a + " needs a value");
                 } else {
                     values.put(a, args[++i]);
+                    if (a.equals("--mc")) {
+                        mcList.add(args[i]);
+                    }
                 }
             } else if (SWITCHES.contains(a)) {
                 flags.add(a);
@@ -82,6 +87,9 @@ public final class Cli {
             String early = values.get("--cli");
             if ("prism-status".equals(early)) {
                 return prismStatus(values.get("--prism"), env, out);
+            }
+            if ("prism-site-meta".equals(early)) {
+                return siteMeta(values, mcList, out, err);
             }
             if ("prism-restore".equals(early)) {
                 return prismRestore(values.get("--prism"), env, out, err);
@@ -178,6 +186,25 @@ public final class Cli {
             throw new IOException(sb.toString());
         }
         return PrismLocator.choose(env, Path.of(arg));
+    }
+
+    static int siteMeta(Map<String, String> v, List<String> mcs, PrintStream out, PrintStream err) throws IOException {
+        for (String k : List.of("--out", "--version", "--jar", "--url")) {
+            if (!v.containsKey(k)) {
+                err.println("Error: prism-site-meta needs " + k);
+                return 2;
+            }
+        }
+        if (mcs.isEmpty()) {
+            err.println("Error: prism-site-meta needs at least one --mc");
+            return 2;
+        }
+        Artifact a = PrismMeta.describeJar(Path.of(v.get("--jar")), v.get("--url"));
+        Report r = PrismMeta.siteMetadata(Path.of(v.get("--out")), v.get("--version"), mcs, a,
+                v.containsKey("--release-time") ? v.get("--release-time") : PrismMeta.now());
+        out.println(r.text());
+        out.println("Done.");
+        return 0;
     }
 
     static int prismStatus(String arg, PrismLocator.Env env, PrintStream out) throws IOException {

@@ -8,6 +8,7 @@ public final class Report {
     private final List<Path> written = new ArrayList<>();
     private final List<String> lines = new ArrayList<>();
     private final List<String> warnings = new ArrayList<>();
+    private String summary = "";
 
     void wrote(Path file, String what) {
         written.add(file);
@@ -27,7 +28,21 @@ public final class Report {
         lines.add("Warning: " + message);
     }
 
+    public void summary(String s) {
+        summary = s;
+    }
+
+    public String summaryText() {
+        if (!summary.isEmpty()) {
+            return summary;
+        }
+        return (written.isEmpty() ? "" : "Wrote " + written.size() + (written.size() == 1 ? " file. " : " files. ")) + "Details are in the log.";
+    }
+
     void merge(Report o) {
+        if (!o.summary.isEmpty()) {
+            summary = o.summary;
+        }
         written.addAll(o.written);
         lines.addAll(o.lines);
         warnings.addAll(o.warnings);
