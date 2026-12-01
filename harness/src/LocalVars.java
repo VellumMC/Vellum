@@ -143,7 +143,7 @@ final class LocalVars {
                     fallback = v;
                 }
             }
-            if (known && !covered && fallback != null && !arg) {
+            if (known && !covered && fallback != null) {
                 name = fallback.name().stringValue();
                 covered = true;
             }

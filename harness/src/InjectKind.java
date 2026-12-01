@@ -36,6 +36,7 @@ final class InjectKind implements InjectionKind {
 
     static final class Tally {
         final Map<MixinSpec.Handler, int[]> counts = new IdentityHashMap<>();
+        final Map<MixinSpec.Handler, String> hints = new IdentityHashMap<>();
 
         void add(MixinSpec.Handler h) {
             counts.computeIfAbsent(h, k -> new int[1])[0]++;
@@ -70,7 +71,8 @@ final class InjectKind implements InjectionKind {
             int allow = MixinSpec.integer(MixinSpec.element(h.raw(), "allow"), -1);
             int min = require >= 0 ? require : h.mixin().defaultRequire;
             if (found < min) {
-                throw ctx.error(h, "required " + min + " injection(s) but made " + found + (require < 0 ? " (default require)" : " (require)"));
+                throw ctx.error(h, "required " + min + " injection(s) but made " + found + (require < 0 ? " (default require)" : " (require)")
+                        + (t.hints.containsKey(h) ? "; " + t.hints.get(h) : ""));
             }
             int wanted = expect >= 0 ? expect : 1;
             if (found < wanted) {

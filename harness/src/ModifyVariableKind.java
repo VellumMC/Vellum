@@ -50,9 +50,15 @@ final class ModifyVariableKind implements InjectionKind {
                 MixinSpec.At search = slotPoint && at.ordinal() >= 0
                         ? new MixinSpec.At(at.id(), at.value(), at.target(), -1, at.shift(), at.by(), at.opcode(), at.args()) : at;
                 int seen = 0;
-                for (int pos : InjectionPoints.find(ctx, h, target, code, search)) {
+                var points = InjectionPoints.find(ctx, h, target, code, search);
+                if (points.isEmpty()) {
+                    InjectKind.tally(ctx).hints.put(h, "no " + at.value() + " point found in " + target.name());
+                }
+                for (int pos : points) {
                     LocalVars.Local local = select(ctx, h, at, session.locals(), els, pos, ht.returnType());
                     if (local == null) {
+                        InjectKind.tally(ctx).hints.put(h, "no local of type " + ht.returnType().displayName() + " matched at " + at.value()
+                                + " in " + target.name() + ", locals there: " + session.locals().at(pos));
                         continue;
                     }
                     if (slotPoint && slotAt(els, pos, at.value().equals("LOAD")) != local.slot()) {
