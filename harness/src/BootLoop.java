@@ -930,7 +930,8 @@ public class BootLoop {
 
     public static void run(int cycles, boolean untilStop, Path gameJar, List<Path> libraries, String[] serverArgs) throws Exception {
         List<URL> urls = ClientLoop.withHooks(classpath(gameJar, libraries, false), "gamehooks");
-        URLClassLoader baseLoader = new URLClassLoader(classpath(gameJar, libraries, true).toArray(URL[]::new), ClassLoader.getPlatformClassLoader());
+        URLClassLoader baseLoader = new URLClassLoader(ClientLoop.withHooks(classpath(gameJar, libraries, true), "basehooks").toArray(URL[]::new),
+                ClassLoader.getPlatformClassLoader());
         for (String probe : List.of("io.netty.channel.epoll.Epoll", "io.netty.channel.kqueue.KQueue", "io.netty.channel.uring.IoUring",
                 "io.netty.util.concurrent.GlobalEventExecutor", "io.netty.util.concurrent.ImmediateEventExecutor",
                 "io.netty.util.concurrent.ImmediateExecutor", "io.netty.util.ThreadDeathWatcher",

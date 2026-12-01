@@ -40,6 +40,7 @@ hooks() {
     LW=$(find "$MC/client/libraries" -name '*.jar' | tr '\n' ':')
     mkdir -p "$B/basehooks" "$B/gamehooks"
     jrun javac --release 25 -cp "$B/classes:$LW" -d "$B/basehooks" $(find "$P/harness/basehooks" -name '*.java')
+    cp -r "$P/harness/basehooks/META-INF" "$B/basehooks/"
     jrun javac --release 25 -cp "$B/classes:$MC/client/client.jar:$LW" -d "$B/gamehooks" $(find "$P/harness/gamehooks" -name '*.java')
     echo "built hooks in $B"
 }

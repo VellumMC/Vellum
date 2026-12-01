@@ -19,10 +19,8 @@ pack() {
     cp -r "$B/classes/." "$S/"
     mkdir -p "$S/vellum-hooks/game"
     cp -r "$B/gamehooks/." "$S/vellum-hooks/game/"
-    if [ "$1" = client ]; then
-        mkdir -p "$S/vellum-hooks/base"
-        cp -r "$B/basehooks/." "$S/vellum-hooks/base/"
-    fi
+    mkdir -p "$S/vellum-hooks/base"
+    cp -r "$B/basehooks/." "$S/vellum-hooks/base/"
     for j in "$P"/harness/lib/*.jar; do
         unzip -qo "$j" -d "$S" -x 'META-INF/*'
     done
