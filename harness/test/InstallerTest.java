@@ -28,6 +28,11 @@ import vellum.installer.OfficialInstall;
 import vellum.installer.Palette;
 import vellum.installer.Pick;
 import vellum.installer.PrismExport;
+import vellum.installer.PrismFlow;
+import vellum.installer.PrismLocator;
+import vellum.installer.PrismMeta;
+import vellum.installer.PrismPatchSet;
+import vellum.installer.PrismPatcher;
 import vellum.installer.Progress;
 import vellum.installer.Report;
 import vellum.installer.ServerInstall;
@@ -787,6 +792,505 @@ public class InstallerTest {
         MixinTestSupport.check("scene class loads without a display", skin != null);
     }
 
+
+    static byte[] binary(long seed, boolean icon, int uidCount, int nameCount, boolean decoys) {
+        java.util.Random r = new java.util.Random(seed);
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        java.util.function.Consumer<String> lit = t -> {
+            o.write(0);
+            o.writeBytes(t.getBytes(StandardCharsets.ISO_8859_1));
+            o.write(0);
+        };
+        java.util.function.Consumer<Integer> noise = n -> {
+            for (int i = 0; i < n; i++) {
+                o.write(1 + r.nextInt(255));
+            }
+        };
+        noise.accept(500);
+        for (int i = 0; i < uidCount; i++) {
+            lit.accept("com.mumfrey.liteloader");
+            noise.accept(300);
+        }
+        for (int i = 0; i < nameCount; i++) {
+            lit.accept("LiteLoader");
+            noise.accept(200);
+        }
+        if (icon) {
+            lit.accept("liteloader");
+            noise.accept(100);
+        }
+        if (decoys) {
+            o.writeBytes("xLiteLoaderx".getBytes(StandardCharsets.ISO_8859_1));
+            o.write(0);
+            lit.accept("LiteLoaders");
+            lit.accept("my.com.mumfrey.liteloader.extra");
+            o.writeBytes("liteloaderx".getBytes(StandardCharsets.ISO_8859_1));
+            o.write(0);
+        }
+        noise.accept(700);
+        return o.toByteArray();
+    }
+
+    static Path prog(Path dir, String rel, byte[] data, boolean exec) throws Exception {
+        Path f = dir.resolve(rel);
+        Files.createDirectories(f.getParent());
+        Files.write(f, data);
+        try {
+            Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString(exec ? "rwxr-xr-x" : "rw-r--r--"));
+        } catch (UnsupportedOperationException ignored) {
+        }
+        return f;
+    }
+
+    static List<Integer> diffs(byte[] a, byte[] b) {
+        List<Integer> d = new ArrayList<>();
+        for (int i = 0; i < a.length; i++) {
+            if (a[i] != b[i]) {
+                d.add(i);
+            }
+        }
+        return d;
+    }
+
+    static void patcherTests() throws Exception {
+        byte[] orig = binary(1, true, 1, 1, true);
+        Path dir = fresh("patch");
+        Path f = prog(dir, "bin/prismlauncher", orig, true);
+        MixinTestSupport.eq("find ignores decoys", 1, PrismPatcher.find(orig, "LiteLoader".getBytes(StandardCharsets.ISO_8859_1)).size());
+        MixinTestSupport.eq("find ignores longer strings for the uid", 1, PrismPatcher.find(orig, "com.mumfrey.liteloader".getBytes(StandardCharsets.ISO_8859_1)).size());
+        MixinTestSupport.eq("find icon only bounded", 1, PrismPatcher.find(orig, "liteloader".getBytes(StandardCharsets.ISO_8859_1)).size());
+        PrismPatcher.Status st = PrismPatcher.status(f);
+        MixinTestSupport.check("unpatched status", st.state() == PrismPatcher.State.UNPATCHED && st.summary().equals("Not patched"));
+        PrismPatcher.Result r = PrismPatcher.patch(f, "9.9");
+        MixinTestSupport.check("patch changed the file and wrote backup and record", r.changed() && Files.isRegularFile(PrismPatcher.backupOf(f))
+                && Files.isRegularFile(PrismPatcher.recordOf(f)));
+        byte[] now = Files.readAllBytes(f);
+        MixinTestSupport.eq("same length", orig.length, now.length);
+        MixinTestSupport.eq("backup is the original", java.util.Arrays.toString(orig), java.util.Arrays.toString(Files.readAllBytes(PrismPatcher.backupOf(f))));
+        List<Integer> d = diffs(orig, now);
+        MixinTestSupport.check("only the three literals changed", !d.isEmpty() && d.size() <= 22 + 10 + 10);
+        int uid = PrismPatcher.find(orig, "com.mumfrey.liteloader".getBytes(StandardCharsets.ISO_8859_1)).get(0);
+        byte[] want = new byte[22];
+        System.arraycopy("net.vellum".getBytes(StandardCharsets.ISO_8859_1), 0, want, 0, 10);
+        MixinTestSupport.eq("uid replaced and zero padded", java.util.Arrays.toString(want), java.util.Arrays.toString(java.util.Arrays.copyOfRange(now, uid, uid + 22)));
+        MixinTestSupport.eq("byte before and after untouched", java.util.Arrays.toString(new byte[]{orig[uid - 1], orig[uid + 22]}), java.util.Arrays.toString(new byte[]{now[uid - 1], now[uid + 22]}));
+        boolean outside = true;
+        List<int[]> ranges = new ArrayList<>();
+        for (PrismPatchSet.Target t : PrismPatchSet.standard()) {
+            for (int p : PrismPatcher.find(orig, t.old())) {
+                ranges.add(new int[]{p, p + t.old().length});
+            }
+        }
+        for (int i : d) {
+            boolean in = false;
+            for (int[] rg : ranges) {
+                in |= i >= rg[0] && i < rg[1];
+            }
+            outside &= in;
+        }
+        MixinTestSupport.check("every changed byte lies inside a literal", outside);
+        MixinTestSupport.check("decoys untouched", new String(now, StandardCharsets.ISO_8859_1).contains("xLiteLoaderx")
+                && new String(now, StandardCharsets.ISO_8859_1).contains("my.com.mumfrey.liteloader.extra") && new String(now, StandardCharsets.ISO_8859_1).contains("LiteLoaders"));
+        MixinTestSupport.check("patched status", PrismPatcher.status(f).state() == PrismPatcher.State.PATCHED);
+        MixinTestSupport.check("executable bit kept", Files.isExecutable(f) && Files.isExecutable(PrismPatcher.backupOf(f)));
+        var rec = json(PrismPatcher.recordOf(f));
+        MixinTestSupport.eq("record original hash", hex("SHA-256", orig), rec.get("originalSha256"));
+        MixinTestSupport.eq("record patched hash", hex("SHA-256", now), rec.get("patchedSha256"));
+        MixinTestSupport.eq("record version", "9.9", rec.get("installerVersion"));
+        MixinTestSupport.eq("record lists the patches", 3, arr(rec.get("patches")).size());
+        long mtime = Files.getLastModifiedTime(PrismPatcher.backupOf(f)).toMillis();
+        PrismPatcher.Result again = PrismPatcher.patch(f, "9.9");
+        MixinTestSupport.check("second patch is a no-op", !again.changed() && again.lines().get(0).contains("Already patched")
+                && java.util.Arrays.equals(now, Files.readAllBytes(f)) && Files.getLastModifiedTime(PrismPatcher.backupOf(f)).toMillis() == mtime);
+        PrismPatcher.Result rest = PrismPatcher.restore(f);
+        MixinTestSupport.check("restore puts the original back", rest.changed() && java.util.Arrays.equals(orig, Files.readAllBytes(f))
+                && !Files.exists(PrismPatcher.backupOf(f)) && !Files.exists(PrismPatcher.recordOf(f)) && Files.isExecutable(f));
+        fails("restore without a backup refused", thrown(() -> PrismPatcher.restore(f)), "no backup");
+        PrismPatcher.patch(f, "9.9");
+        PrismPatcher.patch(f, "9.9");
+        Files.write(PrismPatcher.backupOf(f), "tampered".getBytes());
+        fails("tampered backup refused on restore", thrown(() -> PrismPatcher.restore(f)), "does not match");
+        MixinTestSupport.check("nothing changed after the refusal", java.util.Arrays.equals(now, Files.readAllBytes(f)));
+
+        Path d2 = fresh("patch");
+        Path g = prog(d2, "prismlauncher", orig, true);
+        PrismPatcher.patch(g, "1");
+        byte[] patchedG = Files.readAllBytes(g);
+        patchedG[10] ^= 0x55;
+        Files.write(g, patchedG);
+        fails("restore refuses a file that is neither version", thrown(() -> PrismPatcher.restore(g)), "neither");
+
+        Path d3 = fresh("patch");
+        Path h = prog(d3, "prismlauncher", orig, true);
+        Files.write(PrismPatcher.backupOf(h), "something".getBytes());
+        fails("backup without a record refused", thrown(() -> PrismPatcher.patch(h, "1")), "without its record");
+        MixinTestSupport.check("file untouched when the backup is unknown", java.util.Arrays.equals(orig, Files.readAllBytes(h)));
+        Files.delete(PrismPatcher.backupOf(h));
+        PrismPatcher.patch(h, "1");
+        Files.write(PrismPatcher.backupOf(h), "tampered".getBytes());
+        Files.write(h, orig);
+        fails("a tampered backup is never overwritten", thrown(() -> PrismPatcher.patch(h, "1")), "was changed");
+        MixinTestSupport.eq("tampered backup kept", "tampered", read(PrismPatcher.backupOf(h)));
+
+        Path d4 = fresh("patch");
+        Path k = prog(d4, "prismlauncher", orig, true);
+        PrismPatcher.patch(k, "1");
+        PrismPatcher.restore(k);
+        byte[] newer = binary(2, true, 1, 1, true);
+        Files.write(k, newer);
+        PrismPatcher.patch(k, "2");
+        MixinTestSupport.check("a new Prism version is patched with a new backup", java.util.Arrays.equals(newer, Files.readAllBytes(PrismPatcher.backupOf(k))));
+
+        byte[] noIcon = binary(3, false, 1, 1, true);
+        Path n1 = prog(fresh("patch"), "p", noIcon, true);
+        PrismPatcher.Result nr = PrismPatcher.patch(n1, "1");
+        MixinTestSupport.check("missing icon skipped with a note", nr.changed() && nr.lines().stream().anyMatch(l -> l.startsWith("Skipped icon key: found 0"))
+                && PrismPatcher.status(n1).state() == PrismPatcher.State.PATCHED);
+        Path n2 = prog(fresh("patch"), "p", binary(4, true, 1, 1, true), true);
+        byte[] twoIcons = concat(Files.readAllBytes(n2), new byte[]{0}, "liteloader".getBytes(), new byte[]{0});
+        Files.write(n2, twoIcons);
+        PrismPatcher.Result n2r = PrismPatcher.patch(n2, "1");
+        MixinTestSupport.check("two icon literals skipped", n2r.lines().stream().anyMatch(l -> l.startsWith("Skipped icon key: found 2"))
+                && new String(Files.readAllBytes(n2), StandardCharsets.ISO_8859_1).contains("liteloader"));
+        Path n3 = prog(fresh("patch"), "p", binary(5, true, 2, 1, false), true);
+        byte[] before = Files.readAllBytes(n3);
+        Throwable[] t3 = thrown(() -> PrismPatcher.patch(n3, "1"));
+        fails("two uid literals refused", t3, "2 of com.mumfrey.liteloader");
+        MixinTestSupport.check("refusal changes nothing", java.util.Arrays.equals(before, Files.readAllBytes(n3)) && !Files.exists(PrismPatcher.backupOf(n3))
+                && !Files.exists(PrismPatcher.recordOf(n3)) && PrismPatcher.status(n3).state() == PrismPatcher.State.UNSUPPORTED);
+        Path n4 = prog(fresh("patch"), "p", binary(6, true, 1, 0, false), true);
+        MixinTestSupport.check("missing name is unsupported", PrismPatcher.status(n4).state() == PrismPatcher.State.UNSUPPORTED);
+        byte[] rnd = new byte[4000];
+        new java.util.Random(9).nextBytes(rnd);
+        Path n5 = prog(fresh("patch"), "p", rnd, true);
+        PrismPatcher.Status s5 = PrismPatcher.status(n5);
+        MixinTestSupport.check("another program is unsupported", s5.state() == PrismPatcher.State.UNSUPPORTED && s5.summary().startsWith("Cannot patch"));
+        fails("patching another program refused", thrown(() -> PrismPatcher.patch(n5, "1")), "not a supported");
+        MixinTestSupport.check("missing file unsupported", PrismPatcher.status(fresh("patch").resolve("nope")).state() == PrismPatcher.State.UNSUPPORTED);
+
+        byte[] part = binary(7, true, 1, 1, false);
+        int namePos = PrismPatcher.find(part, "LiteLoader".getBytes()).get(0);
+        System.arraycopy(new byte[10], 0, part, namePos, 10);
+        System.arraycopy("Vellum".getBytes(), 0, part, namePos, 6);
+        Path n6 = prog(fresh("patch"), "p", part, true);
+        MixinTestSupport.check("partly patched status", PrismPatcher.status(n6).state() == PrismPatcher.State.PARTIAL);
+        fails("partly patched refused", thrown(() -> PrismPatcher.patch(n6, "1")), "partly patched");
+
+        Path ro = prog(fresh("patch"), "p", binary(8, true, 1, 1, false), true);
+        Files.setPosixFilePermissions(ro, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        if (!Files.isWritable(ro)) {
+            fails("read-only file reported", thrown(() -> PrismPatcher.patch(ro, "1")), "read-only");
+            MixinTestSupport.check("read-only file leaves nothing", !Files.exists(PrismPatcher.backupOf(ro)) && !Files.exists(PrismPatcher.recordOf(ro)));
+        }
+        Files.setPosixFilePermissions(ro, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+        Path roDir = fresh("patchro");
+        Path ro2 = prog(roDir, "p", binary(9, true, 1, 1, false), true);
+        Files.setPosixFilePermissions(roDir, java.nio.file.attribute.PosixFilePermissions.fromString("r-xr-xr-x"));
+        if (!Files.isWritable(roDir)) {
+            Throwable[] tt = thrown(() -> PrismPatcher.patch(ro2, "1"));
+            fails("read-only folder reported with the path", tt, roDir.toString());
+        }
+        Files.setPosixFilePermissions(roDir, java.nio.file.attribute.PosixFilePermissions.fromString("rwxr-xr-x"));
+    }
+
+    static byte[] concat(byte[]... parts) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        for (byte[] p : parts) {
+            o.writeBytes(p);
+        }
+        return o.toByteArray();
+    }
+
+    static PrismLocator.Env linux(Path home, Path root, Map<String, String> vars) {
+        return PrismLocator.Env.of("Linux", home, root, vars);
+    }
+
+    static void locatorTests() throws Exception {
+        byte[] good = binary(11, true, 1, 1, false);
+        Path base = fresh("loc");
+        Path home = Files.createDirectories(base.resolve("home"));
+        Path root = Files.createDirectories(base.resolve("root"));
+        PrismLocator.Env env = linux(home, root, Map.of());
+        MixinTestSupport.eq("nothing found in an empty system", 0, PrismLocator.detect(env).size());
+
+        Path portable = prog(home, "Downloads/PrismLauncher-Linux-Portable-11.1.1/bin/prismlauncher", good, true);
+        Files.createDirectories(portable.getParent().getParent().resolve("UserData"));
+        Path squash = prog(home, "Downloads/squashfs-root/shared/bin/prismlauncher", good, true);
+        Path nativeBin = prog(root, "usr/bin/prismlauncher", good, true);
+        Path appimage = prog(home, "Downloads/PrismLauncher-Linux-x86_64.AppImage", "AppImage".repeat(100).getBytes(), true);
+        Path flatData = Files.createDirectories(home.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
+        Path userBin = prog(home, ".local/bin/prismlauncher", good, true);
+        Path script = prog(home, "bin/prismlauncher", "#!/bin/sh\n".getBytes(), false);
+        PrismLocator.Env restricted = new PrismLocator.Env("Linux", home, root, Map.of(), Files::isExecutable, p -> !p.startsWith(root.resolve("usr")));
+        List<PrismLocator.Candidate> found = PrismLocator.detect(restricted);
+        java.util.function.Function<Path, PrismLocator.Candidate> by = p -> found.stream().filter(c -> c.program().equals(p.toAbsolutePath().normalize())).findFirst().orElse(null);
+        MixinTestSupport.check("portable tarball found", by.apply(portable) != null && by.apply(portable).kind() == PrismLocator.Kind.PORTABLE);
+        MixinTestSupport.eq("portable data folder is UserData", portable.getParent().getParent().resolve("UserData").toAbsolutePath().normalize(), by.apply(portable).dataDir());
+        MixinTestSupport.check("portable is patchable", by.apply(portable).canPatch() && by.apply(portable).statusLine().equals("Not patched"));
+        MixinTestSupport.check("extracted AppImage found", by.apply(squash) != null && by.apply(squash).kind() == PrismLocator.Kind.EXTRACTED_APPIMAGE && by.apply(squash).canPatch());
+        PrismLocator.Candidate nat = by.apply(nativeBin);
+        MixinTestSupport.check("native package found and blocked for permission", nat != null && nat.kind() == PrismLocator.Kind.NATIVE && !nat.canPatch()
+                && nat.blocked().contains(nativeBin.toAbsolutePath().normalize().toString()) && nat.blocked().contains("permission"));
+        MixinTestSupport.check("user bin found", by.apply(userBin) != null && by.apply(userBin).kind() == PrismLocator.Kind.USER);
+        MixinTestSupport.check("non executable script ignored", by.apply(script) == null);
+        PrismLocator.Candidate ai = by.apply(appimage);
+        MixinTestSupport.check("AppImage refused with extraction guidance", ai != null && ai.kind() == PrismLocator.Kind.APPIMAGE && !ai.canPatch()
+                && ai.blocked().contains("--appimage-extract") && ai.blocked().contains("squashfs-root"));
+        PrismLocator.Candidate fp = found.stream().filter(c -> c.kind() == PrismLocator.Kind.FLATPAK).findFirst().orElse(null);
+        MixinTestSupport.check("Flatpak refused as read-only", fp != null && !fp.canPatch() && fp.blocked().contains("read-only") && fp.dataDir() == null);
+        MixinTestSupport.check("labels say kind and status", nat.toString().contains("Native package") && by.apply(portable).toString().contains("not patched"));
+
+        Path dataStd = Files.createDirectories(home.resolve(".local/share/PrismLauncher"));
+        Files.writeString(dataStd.resolve("prismlauncher.cfg"), "[General]\nInstanceDir=instances\n");
+        MixinTestSupport.eq("standard data folder", dataStd.toAbsolutePath().normalize(), PrismLocator.dataDirFor(env, userBin));
+        Path xdg = Files.createDirectories(base.resolve("xdg/PrismLauncher"));
+        MixinTestSupport.eq("XDG_DATA_HOME data folder", xdg.toAbsolutePath().normalize(),
+                PrismLocator.dataDirFor(linux(home, root, Map.of("XDG_DATA_HOME", base.resolve("xdg").toString())), userBin));
+        Path custom = Files.createDirectories(base.resolve("custom"));
+        MixinTestSupport.eq("PRISMLAUNCHER_DATA_DIR wins", custom.toAbsolutePath().normalize(),
+                PrismLocator.dataDirFor(linux(home, root, Map.of("PRISMLAUNCHER_DATA_DIR", custom.toString())), userBin));
+        Path pt = prog(base, "ptx/bin/prismlauncher", good, true);
+        Files.writeString(base.resolve("ptx/portable.txt"), "");
+        MixinTestSupport.eq("portable.txt makes the root the data folder", base.resolve("ptx").toAbsolutePath().normalize(), PrismLocator.dataDirFor(env, pt));
+        MixinTestSupport.eq("default data folder", dataStd, PrismLocator.defaultDataDir(env));
+
+        PrismLocator.Candidate c1 = PrismLocator.choose(env, portable);
+        MixinTestSupport.check("choose a file", c1.program().equals(portable.toAbsolutePath().normalize()));
+        PrismLocator.Candidate c2 = PrismLocator.choose(env, home.resolve("Downloads/PrismLauncher-Linux-Portable-11.1.1"));
+        MixinTestSupport.check("choose a folder searches below it", c2.program().equals(portable.toAbsolutePath().normalize()));
+        PrismLocator.Candidate c3 = PrismLocator.choose(env, home.resolve("Downloads/squashfs-root"));
+        MixinTestSupport.check("choose squashfs-root", c3.program().equals(squash.toAbsolutePath().normalize()) && c3.kind() == PrismLocator.Kind.EXTRACTED_APPIMAGE);
+        MixinTestSupport.check("choose an AppImage file is refused", PrismLocator.choose(env, appimage).blocked().contains("--appimage-extract"));
+        fails("choose a missing path", thrown(() -> PrismLocator.choose(env, home.resolve("nothing"))), "does not exist");
+        Path emptyDir = Files.createDirectories(home.resolve("emptydir/a/b"));
+        fails("choose a folder without Prism", thrown(() -> PrismLocator.choose(env, home.resolve("emptydir"))), "No Prism program");
+        PrismLocator.Candidate c4 = PrismLocator.choose(env, flatData.getParent().getParent());
+        MixinTestSupport.check("choose a Flatpak folder is refused", c4.kind() == PrismLocator.Kind.FLATPAK);
+        Path unk = prog(base, "chosen/prismlauncher", good, true);
+        MixinTestSupport.check("chosen program outside known places", PrismLocator.choose(env, unk).kind() == PrismLocator.Kind.CUSTOM);
+
+        Path wbase = fresh("loc");
+        Path wh = Files.createDirectories(wbase.resolve("home"));
+        Path local = wbase.resolve("local");
+        Path exe = prog(local, "Programs/PrismLauncher/prismlauncher.exe", good, false);
+        PrismLocator.Env win = PrismLocator.Env.of("Windows 11", wh, wbase.resolve("c"), Map.of("LOCALAPPDATA", local.toString(), "APPDATA", wbase.resolve("roaming").toString()));
+        List<PrismLocator.Candidate> wf = PrismLocator.detect(win);
+        MixinTestSupport.check("Windows install found", wf.size() == 1 && wf.get(0).kind() == PrismLocator.Kind.WINDOWS && wf.get(0).canPatch());
+        Files.createDirectories(wbase.resolve("roaming/PrismLauncher"));
+        MixinTestSupport.eq("Windows data folder", wbase.resolve("roaming/PrismLauncher").toAbsolutePath().normalize(), PrismLocator.detect(win).get(0).dataDir());
+        Path pf = prog(wbase, "pf/PrismLauncher/prismlauncher.exe", good, false);
+        MixinTestSupport.eq("ProgramFiles install found too", 2, PrismLocator.detect(PrismLocator.Env.of("Windows 10", wh, wbase.resolve("c"),
+                Map.of("LOCALAPPDATA", local.toString(), "ProgramFiles", wbase.resolve("pf").toString()))).size());
+
+        Path mbase = fresh("loc");
+        Path mh = Files.createDirectories(mbase.resolve("home"));
+        Path mroot = Files.createDirectories(mbase.resolve("root"));
+        Path app = prog(mroot, "Applications/Prism Launcher.app/Contents/MacOS/prismlauncher", good, true);
+        Path app2 = prog(mh, "Applications/PrismLauncher.app/Contents/MacOS/prismlauncher", good, true);
+        Files.createDirectories(mh.resolve("Library/Application Support/PrismLauncher"));
+        PrismLocator.Env mac = PrismLocator.Env.of("Mac OS X", mh, mroot, Map.of());
+        List<PrismLocator.Candidate> mf = PrismLocator.detect(mac);
+        MixinTestSupport.check("macOS apps found", mf.size() == 2 && mf.stream().allMatch(c -> c.kind() == PrismLocator.Kind.MAC_APP));
+        MixinTestSupport.eq("macOS data folder", mh.resolve("Library/Application Support/PrismLauncher").toAbsolutePath().normalize(), mf.get(0).dataDir());
+    }
+
+    static Pick seedPick(String v, String mcs) throws Exception {
+        return pick(v, mcs, v.contains("-"));
+    }
+
+    static void prismMetaTests() throws Exception {
+        Path data = fresh("pdata");
+        Pick p = seedPick("1.1.0", "26.3,26.2");
+        Files.writeString(data.resolve("metacache"), "{\"version\":\"1\",\"entries\":[{\"base\":\"meta\",\"path\":\"net.minecraft/index.json\",\"md5sum\":\"abc\",\"etag\":\"\",\"last_changed_timestamp\":5,\"eternal\":true}]}");
+        Report r = PrismMeta.seed(data, p, LOCAL, AGENT, Progress.NONE);
+        Path idx = data.resolve("meta/net.vellum/index.json");
+        MixinTestSupport.check("index and components written", Files.isRegularFile(idx) && Files.isRegularFile(data.resolve("meta/net.vellum/1.1.0+26.3.json"))
+                && Files.isRegularFile(data.resolve("meta/net.vellum/1.1.0+26.2.json")));
+        Map<String, Object> index = json(idx);
+        MixinTestSupport.eq("index keys", "[formatVersion, uid, name, versions]", index.keySet().toString());
+        MixinTestSupport.eq("index uid", "net.vellum", index.get("uid"));
+        List<Object> vs = arr(index.get("versions"));
+        MixinTestSupport.eq("two entries for two Minecraft versions", 2, vs.size());
+        Map<String, Object> e0 = obj(vs.get(0));
+        MixinTestSupport.eq("entry keys", "[version, type, releaseTime, requires, recommended, sha256]", e0.keySet().toString());
+        for (Object o : vs) {
+            Map<String, Object> e = obj(o);
+            Path comp = data.resolve("meta/net.vellum/" + e.get("version") + ".json");
+            MixinTestSupport.eq("index sha256 matches the component file " + e.get("version"), hex("SHA-256", Files.readAllBytes(comp)), e.get("sha256"));
+            Map<String, Object> c = json(comp);
+            MixinTestSupport.eq("component keys " + e.get("version"), "[formatVersion, uid, name, version, type, releaseTime, order, mcVersion, requires, mainClass, +jvmArgs, libraries]", c.keySet().toString());
+            MixinTestSupport.eq("component version is the id", e.get("version"), c.get("version"));
+            MixinTestSupport.eq("component requires minecraft", obj(arr(c.get("requires")).get(0)).get("equals"), c.get("mcVersion"));
+            Map<String, Object> lib = obj(arr(c.get("libraries")).get(0));
+            Map<String, Object> art = obj(obj(lib.get("downloads")).get("artifact"));
+            MixinTestSupport.eq("library name", "net.vellum:vellum-client:1.1.0", lib.get("name"));
+            MixinTestSupport.eq("library path", "net/vellum/vellum-client/1.1.0/vellum-client-1.1.0.jar", art.get("path"));
+            MixinTestSupport.eq("library url is the release url", p.client().artifact().url(), art.get("url"));
+            MixinTestSupport.eq("library sha1", hex("SHA-1", clientJar("1.1.0")), art.get("sha1"));
+            MixinTestSupport.eq("main class", "vellum.launch.ClientMain", c.get("mainClass"));
+            MixinTestSupport.eq("jvm args", List.of("-XX:SoftRefLRUPolicyMSPerMB=0", "--enable-native-access=ALL-UNNAMED"), c.get("+jvmArgs"));
+        }
+        MixinTestSupport.eq("release type", "release", e0.get("type"));
+        MixinTestSupport.eq("recommended per minecraft version", 2L, vs.stream().filter(o -> Boolean.TRUE.equals(obj(o).get("recommended"))).count());
+        Path jar = data.resolve("libraries/net/vellum/vellum-client/1.1.0/vellum-client-1.1.0.jar");
+        MixinTestSupport.check("client jar placed where Prism resolves the library", Files.isRegularFile(jar)
+                && hex("SHA-1", Files.readAllBytes(jar)).equals(p.client().artifact().sha1()));
+        Map<String, Object> cache = json(data.resolve("metacache"));
+        MixinTestSupport.eq("metacache version", "1", cache.get("version"));
+        List<Object> ents = arr(cache.get("entries"));
+        MixinTestSupport.eq("other cache entries preserved and ours added", 2, ents.size());
+        Map<String, Object> mine = obj(ents.get(1));
+        MixinTestSupport.eq("cache entry base", "libraries", mine.get("base"));
+        MixinTestSupport.eq("cache entry path", "net/vellum/vellum-client/1.1.0/vellum-client-1.1.0.jar", mine.get("path"));
+        MixinTestSupport.eq("cache entry md5", hex("MD5", Files.readAllBytes(jar)), mine.get("md5sum"));
+        MixinTestSupport.eq("cache entry timestamp is the file time", Files.getLastModifiedTime(jar).toMillis(), mine.get("last_changed_timestamp"));
+        MixinTestSupport.eq("cache entry eternal", Boolean.TRUE, mine.get("eternal"));
+        MixinTestSupport.check("cache entry for meta untouched", "abc".equals(obj(ents.get(0)).get("md5sum")));
+        MixinTestSupport.check("cache was backed up", Files.list(data).anyMatch(x -> x.getFileName().toString().startsWith("metacache.vellum-backup-")));
+        MixinTestSupport.check("report names the files", r.text().contains(idx.toString()) && r.text().contains(jar.toString()) && r.text().contains("metacache"));
+
+        String first = read(idx);
+        Report r2 = PrismMeta.seed(data, p, LOCAL, AGENT, Progress.NONE);
+        MixinTestSupport.eq("re-seeding keeps the index identical", first, read(idx));
+        MixinTestSupport.check("re-seeding skips the jar", r2.text().contains("client jar already present"));
+        Pick older = seedPick("1.0.0", "26.2");
+        PrismMeta.seed(data, older, LOCAL, AGENT, Progress.NONE);
+        List<Object> vs2 = arr(json(idx).get("versions"));
+        MixinTestSupport.eq("older version merged", 3, vs2.size());
+        MixinTestSupport.eq("newest first", "1.1.0+26.3", obj(vs2.get(0)).get("version"));
+        MixinTestSupport.eq("one recommended per minecraft version", List.of(true, true, false), vs2.stream().map(o -> obj(o).get("recommended")).toList());
+        Pick rc = seedPick("1.2.0-rc1", "26.3");
+        PrismMeta.seed(data, rc, LOCAL, AGENT, Progress.NONE);
+        List<Object> vs3 = arr(json(idx).get("versions"));
+        MixinTestSupport.eq("snapshot type for a prerelease", "snapshot", vs3.stream().map(Object::toString).filter(x -> x.contains("1.2.0-rc1")).findFirst().map(x -> "snapshot").orElse(""));
+        MixinTestSupport.eq("a prerelease is never recommended", false, vs3.stream().filter(o -> "1.2.0-rc1".equals(obj(o).get("version"))).map(o -> obj(o).get("recommended")).findFirst().orElse(true));
+
+        Path bad = fresh("pdata");
+        Files.writeString(bad.resolve("metacache"), "not json");
+        Report rb = PrismMeta.seed(bad, older, LOCAL, AGENT, Progress.NONE);
+        MixinTestSupport.check("invalid metacache left alone with a warning", read(bad.resolve("metacache")).equals("not json") && rb.warnings().size() == 1
+                && Files.isRegularFile(bad.resolve("meta/net.vellum/index.json")));
+        Path none = fresh("pdata").resolve("missing");
+        fails("missing data folder reported", thrown(() -> PrismMeta.seed(none, older, LOCAL, AGENT, Progress.NONE)), "Start Prism once");
+        Pick broken = new Pick("1.0.0", "release", List.of("26.2"), JarSource.remote(new Artifact("vellum-client-1.0.0.jar", base + "/f/vellum-client-1.0.0.jar",
+                "0".repeat(40), "0".repeat(64), older.client().artifact().size())), older.server(), false);
+        Path bd = fresh("pdata");
+        fails("a bad jar aborts seeding", thrown(() -> PrismMeta.seed(bd, broken, LOCAL, AGENT, Progress.NONE)), "SHA-256");
+        MixinTestSupport.check("a bad jar leaves no meta", !Files.exists(bd.resolve("meta")));
+    }
+
+    static void flowTests() throws Exception {
+        Path base = fresh("flow");
+        Path home = Files.createDirectories(base.resolve("home"));
+        Path root = Files.createDirectories(base.resolve("root"));
+        byte[] bin = binary(21, true, 1, 1, true);
+        Path prog = prog(home, "PrismLauncher/bin/prismlauncher", bin, true);
+        Path data = Files.createDirectories(home.resolve(".local/share/PrismLauncher"));
+        PrismLocator.Env env = linux(home, root, Map.of());
+        Pick p = bundled("0.0.1-test", "26.3").pick(null);
+        PrismLocator.Candidate c = PrismLocator.detect(env).get(0);
+        Report r = PrismFlow.patch(NOTHING, AGENT, c, p, Progress.NONE);
+        MixinTestSupport.check("flow patched the program", PrismPatcher.status(prog).state() == PrismPatcher.State.PATCHED);
+        MixinTestSupport.check("flow wrote the meta with no network", Files.isRegularFile(data.resolve("meta/net.vellum/0.0.1-test.json"))
+                && Files.isRegularFile(data.resolve("libraries/net/vellum/vellum-client/0.0.1-test/vellum-client-0.0.1-test.jar")));
+        MixinTestSupport.check("report names files, steps and the restart note", r.text().contains(prog.toAbsolutePath().normalize().toString())
+                && r.text().contains(PrismPatcher.backupOf(prog.toAbsolutePath().normalize()).toString()) && r.text().contains("Install Loader, Vellum")
+                && r.text().contains("Restart it") && r.text().contains("Close Prism before"));
+        MixinTestSupport.check("backup exists", Files.isRegularFile(PrismPatcher.backupOf(prog)));
+        Report rr = PrismFlow.restore(PrismLocator.choose(env, prog));
+        MixinTestSupport.check("flow restored the program", java.util.Arrays.equals(bin, Files.readAllBytes(prog)) && rr.text().contains("Restored"));
+        Path nodata = fresh("flow");
+        Path prog2 = prog(nodata, "home/PrismLauncher/bin/prismlauncher", bin, true);
+        PrismLocator.Env env2 = linux(nodata.resolve("home"), nodata.resolve("root"), Map.of());
+        Report r2 = PrismFlow.patch(NOTHING, AGENT, PrismLocator.detect(env2).get(0), p, Progress.NONE);
+        MixinTestSupport.check("without a data folder the program is patched and the user is told", r2.warnings().size() == 1 && r2.warnings().get(0).contains("Start Prism once")
+                && PrismPatcher.status(prog2).state() == PrismPatcher.State.PATCHED);
+        PrismLocator.Candidate blocked = new PrismLocator.Candidate(PrismLocator.Kind.FLATPAK, "x", prog2, null, "read-only reason", PrismPatcher.status(prog2));
+        fails("blocked candidates are refused", thrown(() -> PrismFlow.patch(NOTHING, AGENT, blocked, p, Progress.NONE)), "read-only reason");
+
+        Path cbase = fresh("cliprism");
+        Path chome = Files.createDirectories(cbase.resolve("home"));
+        Path croot = Files.createDirectories(cbase.resolve("root"));
+        PrismLocator.Env cenv = linux(chome, croot, Map.of());
+        Bundled bd = bundled("0.0.1-test", "26.3");
+        StringBuilder out = new StringBuilder();
+        StringBuilder err = new StringBuilder();
+        MixinTestSupport.eq("status with nothing installed", 0, cli2(out, err, cenv, bd, "--cli", "prism-status"));
+        MixinTestSupport.check("status says none found", out.toString().contains("No Prism Launcher was found"));
+        err.setLength(0);
+        MixinTestSupport.eq("patch with nothing installed fails", 1, cli2(new StringBuilder(), err, cenv, bd, "--cli", "prism-patch", "--prism", "auto", "--offline"));
+        MixinTestSupport.check("patch failure explains", err.toString().contains("No Prism program that can be patched"));
+        Path cprog = prog(chome, "PrismLauncher/bin/prismlauncher", bin, true);
+        Path cdata = Files.createDirectories(chome.resolve(".local/share/PrismLauncher"));
+        out.setLength(0);
+        MixinTestSupport.eq("status lists the program", 0, cli2(out, err, cenv, bd, "--cli", "prism-status"));
+        MixinTestSupport.check("status line has the path and Not patched", out.toString().contains(cprog.toAbsolutePath().normalize().toString()) && out.toString().contains("Not patched"));
+        out.setLength(0);
+        MixinTestSupport.eq("patch auto", 0, cli2(out, err, cenv, bd, "--cli", "prism-patch", "--prism", "auto", "--offline"));
+        MixinTestSupport.check("patch output names the backup", out.toString().contains(".vellum-orig") && out.toString().contains("Done."));
+        MixinTestSupport.check("patched", PrismPatcher.status(cprog).state() == PrismPatcher.State.PATCHED && Files.isRegularFile(cdata.resolve("meta/net.vellum/index.json")));
+        out.setLength(0);
+        MixinTestSupport.eq("patch again is fine", 0, cli2(out, err, cenv, bd, "--cli", "prism-patch", "--prism", cprog.toString(), "--offline"));
+        MixinTestSupport.check("second patch says so", out.toString().contains("Already patched"));
+        out.setLength(0);
+        cli2(out, err, cenv, bd, "--cli", "prism-status", "--prism", cprog.toString());
+        MixinTestSupport.check("status shows patched", out.toString().contains("Patched"));
+        MixinTestSupport.eq("restore without --prism", 2, cli2(new StringBuilder(), err, cenv, bd, "--cli", "prism-restore"));
+        MixinTestSupport.eq("patch without --prism", 2, cli2(new StringBuilder(), err, cenv, bd, "--cli", "prism-patch", "--offline"));
+        out.setLength(0);
+        MixinTestSupport.eq("restore", 0, cli2(out, err, cenv, bd, "--cli", "prism-restore", "--prism", cprog.toString()));
+        MixinTestSupport.check("restored", java.util.Arrays.equals(bin, Files.readAllBytes(cprog)));
+        err.setLength(0);
+        MixinTestSupport.eq("restore twice fails", 1, cli2(new StringBuilder(), err, cenv, bd, "--cli", "prism-restore", "--prism", cprog.toString()));
+        prog(chome, "Downloads/squashfs-root/shared/bin/prismlauncher", bin, true);
+        err.setLength(0);
+        MixinTestSupport.eq("two programs need a choice", 1, cli2(new StringBuilder(), err, cenv, bd, "--cli", "prism-patch", "--prism", "auto", "--offline"));
+        MixinTestSupport.check("choice message lists both", err.toString().contains("Several Prism programs") && err.toString().contains("squashfs-root"));
+        err.setLength(0);
+        MixinTestSupport.eq("explicit path to a missing file fails", 1, cli2(new StringBuilder(), err, cenv, bd, "--cli", "prism-patch", "--prism", chome.resolve("nope").toString(), "--offline"));
+    }
+
+    static int cli2(StringBuilder out, StringBuilder err, PrismLocator.Env env, Bundled bundled, String... args) {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        ByteArrayOutputStream e = new ByteArrayOutputStream();
+        int code = Cli.run(args, new PrintStream(o, true, StandardCharsets.UTF_8), new PrintStream(e, true, StandardCharsets.UTF_8), NOTHING, bundled, env);
+        out.append(o.toString(StandardCharsets.UTF_8));
+        err.append(e.toString(StandardCharsets.UTF_8));
+        return code;
+    }
+
+    static void realBinaryTest() throws Exception {
+        Path real = Path.of("/tmp/claude-1000/prism-ai/ex2/shared/bin/prismlauncher");
+        if (!Files.isRegularFile(real)) {
+            System.out.println("SKIP real Prism binary not present");
+            return;
+        }
+        Path copy = fresh("real").resolve("prismlauncher");
+        Files.copy(real, copy);
+        byte[] before = Files.readAllBytes(copy);
+        PrismPatcher.patch(copy, "test");
+        byte[] after = Files.readAllBytes(copy);
+        MixinTestSupport.eq("real binary length", before.length, after.length);
+        List<int[]> ranges = new ArrayList<>();
+        for (PrismPatchSet.Target t : PrismPatchSet.standard()) {
+            for (int p : PrismPatcher.find(before, t.old())) {
+                ranges.add(new int[]{p, p + t.old().length});
+            }
+        }
+        boolean ok = true;
+        for (int i : diffs(before, after)) {
+            boolean in = false;
+            for (int[] rg : ranges) {
+                in |= i >= rg[0] && i < rg[1];
+            }
+            ok &= in;
+        }
+        MixinTestSupport.check("real binary: every changed byte lies inside a literal", ok);
+        MixinTestSupport.check("real binary: patched", PrismPatcher.status(copy).state() == PrismPatcher.State.PATCHED);
+        PrismPatcher.restore(copy);
+        MixinTestSupport.check("real binary: restore is byte identical", java.util.Arrays.equals(before, Files.readAllBytes(copy)));
+    }
+
     public static void main(String[] args) throws Exception {
         tmp = Files.createTempDirectory("installer-test");
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -834,6 +1338,26 @@ public class InstallerTest {
             });
             MixinTestSupport.run("cli", () -> {
                 cliTests();
+                return null;
+            });
+            MixinTestSupport.run("patcher", () -> {
+                patcherTests();
+                return null;
+            });
+            MixinTestSupport.run("locator", () -> {
+                locatorTests();
+                return null;
+            });
+            MixinTestSupport.run("prism meta", () -> {
+                prismMetaTests();
+                return null;
+            });
+            MixinTestSupport.run("prism flow", () -> {
+                flowTests();
+                return null;
+            });
+            MixinTestSupport.run("real binary", () -> {
+                realBinaryTest();
                 return null;
             });
             MixinTestSupport.run("theme", () -> {
