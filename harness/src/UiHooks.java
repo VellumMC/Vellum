@@ -19,6 +19,7 @@ final class UiHooks {
     static final ClassDesc UI = ClassDesc.of("vellum.ui.VellumUi");
     static final String MOJANG_APP_ID = "com.mojang.minecraft";
     static final String APP_ID = "net.vellum.game";
+    static final ClassDesc TITLE = ClassDesc.of("vellum.auto.WindowTitle");
     static final ClassDesc BRANDS = ClassDesc.of("vellum.status.BrandSink");
     static final ClassDesc WINDOW_ICON = ClassDesc.of("vellum.ui.WindowIcon");
     static final ClassDesc SINK = ClassDesc.of("vellum.status.StatusSink");
@@ -43,6 +44,7 @@ final class UiHooks {
             case "net.minecraft.network.protocol.status.ServerStatus" -> transform(loader, bytes, "<clinit>", null, new CodecWrap());
             case "net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl" ->
                     transform(loader, bytes, "handleCustomPayload", null, new BrandSeen(name));
+            case "net.minecraft.client.Minecraft" -> transform(loader, bytes, "createTitle", "()Ljava/lang/String;", new Title());
             case "com.mojang.blaze3d.platform.IconSet" -> transform(loader, bytes, "getStandardIcons", null, new WindowIcons());
             case "com.mojang.blaze3d.systems.RenderSystem" -> appId(loader, bytes);
             default -> bytes;
@@ -89,6 +91,16 @@ final class UiHooks {
                 cb.getfield(self, "serverBrand", ConstantDescs.CD_String);
                 cb.invokestatic(BRANDS, "seen", MethodTypeDesc.of(ConstantDescs.CD_void, SERVER_DATA, ConstantDescs.CD_String));
             }
+        }
+    }
+
+    static final class Title implements CodeTransform {
+        @Override
+        public void accept(CodeBuilder cb, CodeElement ce) {
+            if (ce instanceof ReturnInstruction) {
+                cb.invokestatic(TITLE, "of", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
+            }
+            cb.with(ce);
         }
     }
 
