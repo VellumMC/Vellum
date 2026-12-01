@@ -12,7 +12,8 @@ import java.util.Set;
 public final class Cli {
     public static final String USER_AGENT = "vellum-installer";
     private static final Set<String> VALUE_FLAGS = Set.of("--cli", "--mc", "--dir", "--out", "--version", "--prism");
-    private static final Set<String> SWITCHES = Set.of("--offline", "--download-server", "--accept-eula", "--list", "--help", "--prereleases");
+    private static final Set<String> SWITCHES = Set.of("--offline", "--download-server", "--accept-eula", "--list", "--help", "--prereleases", "--force-running",
+            "--replace-original");
 
     private Cli() {
     }
@@ -34,10 +35,10 @@ public final class Cli {
                 "  --cli client-prism --out <folder> [--mc <minecraft>] [--version <vellum>] [--offline]",
                 "  --cli server --dir <folder> [--mc <minecraft>] [--version <vellum>] [--offline] [--download-server --accept-eula]",
                 "  --cli prism-status [--prism auto|<path>]",
-                "  --cli prism-patch --prism auto|<path> [--mc <minecraft>] [--version <vellum>] [--offline]",
+                "  --cli prism-patch --prism auto|<path> [--mc <minecraft>] [--version <vellum>] [--offline] [--replace-original] [--force-running]",
                 "  --cli prism-restore --prism <path>",
                 "  --render <file.png> [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown] [--scale 1|2]",
-                "Exit code 0 means success.");
+                "Exit codes: 0 success, 1 error, 2 wrong arguments, 3 Prism is running (prism-patch).");
     }
 
     public static int run(String[] args, PrintStream out, PrintStream err) {
@@ -116,7 +117,8 @@ public final class Cli {
                         return 2;
                     }
                     PrismLocator.Candidate c = pickCandidate(values.get("--prism"), env);
-                    report = PrismFlow.patch(hosts, USER_AGENT, c, pick, progress);
+                    report = PrismFlow.patch(hosts, USER_AGENT, c, pick, env, new PrismFlow.Options(flags.contains("--replace-original"),
+                            flags.contains("--force-running")), progress);
                 }
                 case "client-official" -> {
                     Path dir = values.containsKey("--dir") ? Path.of(values.get("--dir")) : DefaultDirs.minecraft();
@@ -142,6 +144,9 @@ public final class Cli {
             out.println(report.text());
             out.println("Done.");
             return 0;
+        } catch (PrismRunningException e) {
+            err.println("Error: " + e.getMessage() + " Use --force-running to patch anyway.");
+            return 3;
         } catch (IllegalArgumentException | IOException e) {
             err.println("Error: " + e.getMessage());
             return 1;
@@ -154,7 +159,7 @@ public final class Cli {
     static PrismLocator.Candidate pickCandidate(String arg, PrismLocator.Env env) throws IOException {
         if (arg == null || arg.equals("auto")) {
             List<PrismLocator.Candidate> all = PrismLocator.detect(env);
-            List<PrismLocator.Candidate> usable = all.stream().filter(c -> c.blocked() == null && c.status().state() != PrismPatcher.State.UNSUPPORTED).toList();
+            List<PrismLocator.Candidate> usable = all.stream().filter(PrismLocator.Candidate::usable).toList();
             if (usable.size() == 1) {
                 return usable.get(0);
             }
@@ -182,7 +187,9 @@ public final class Cli {
             return 0;
         }
         for (PrismLocator.Candidate c : list) {
-            out.println(c.kind().label + "\t" + c.program() + "\t" + c.statusLine() + (c.dataDir() == null ? "" : "\tdata " + c.dataDir()));
+            out.println(c.kind().label + "\t" + c.program() + "\t" + c.statusLine() + (c.running() ? "\trunning" : "")
+                    + "\tseen: " + String.join(", ", c.sources())
+                    + (c.dataDir() == null ? "" : "\tdata " + c.dataDir() + (c.dataSource().isEmpty() ? "" : " (" + c.dataSource() + ")")));
         }
         return 0;
     }

@@ -15,9 +15,41 @@ public final class PrismFlow {
         return v == null ? "dev" : v;
     }
 
+    public static final class Options {
+        public final boolean replaceOriginal;
+        public final boolean forceRunning;
+
+        public Options(boolean replaceOriginal, boolean forceRunning) {
+            this.replaceOriginal = replaceOriginal;
+            this.forceRunning = forceRunning;
+        }
+    }
+
+    public static final Options DEFAULTS = new Options(false, false);
+
     public static Report patch(Hosts hosts, String agent, PrismLocator.Candidate c, Pick pick, Progress progress) throws IOException {
+        return patch(hosts, agent, c, pick, null, DEFAULTS, progress);
+    }
+
+    public static Report patch(Hosts hosts, String agent, PrismLocator.Candidate c, Pick pick, PrismLocator.Env env, Options opts,
+            Progress progress) throws IOException {
         if (c.blocked() != null) {
             throw new IOException(c.blocked());
+        }
+        if (c.running() && !opts.forceRunning) {
+            throw new PrismRunningException();
+        }
+        if (c.kind() == PrismLocator.Kind.APPIMAGE) {
+            if (env == null) {
+                throw new IOException("Patching an AppImage needs the system environment.");
+            }
+            Report report = new Report();
+            report.note(CLOSE);
+            report.merge(AppImageFlow.patch(hosts, agent, c, pick, env, opts.replaceOriginal, progress));
+            report.note(STEPS);
+            report.note("Prism may be running and cannot be checked from here. Restart it to see the change.");
+            progress.update("Done", 1.0);
+            return report;
         }
         Report report = new Report();
         report.note(CLOSE);
@@ -48,7 +80,44 @@ public final class PrismFlow {
         return report;
     }
 
+    public static String describe(PrismLocator.Candidate c) {
+        if (c.blocked() != null) {
+            return "Cannot patch: " + c.blocked();
+        }
+        if (c.running()) {
+            return "Prism is running. Close it, then press Patch Prism.";
+        }
+        boolean app = c.kind() == PrismLocator.Kind.APPIMAGE;
+        PrismPatcher.State st = c.status().state();
+        if (st == PrismPatcher.State.UNSUPPORTED) {
+            return c.status().summary();
+        }
+        String data = c.dataDir() == null ? "" : " in " + c.dataDir();
+        if (app) {
+            Path dir = AppImageFlow.folderOf(c.program());
+            if (st == PrismPatcher.State.PATCHED) {
+                return "Patched. Start it with " + dir.getParent().resolve(AppImageFlow.SCRIPT) + " or the menu entry Prism Launcher (Vellum).";
+            }
+            String lead = st == PrismPatcher.State.PARTIAL ? "Prism was updated since the last patch. Patch will redo it: extract" : "Will extract";
+            return lead + " the AppImage to " + dir.resolve("squashfs-root") + ", patch it, add Vellum to Prism's version list" + data
+                    + ", and add a launcher. The AppImage itself is not changed.";
+        }
+        if (st == PrismPatcher.State.PATCHED) {
+            return "Patched";
+        }
+        if (st == PrismPatcher.State.PARTIAL) {
+            return c.status().summary();
+        }
+        return "Will patch " + c.program() + ", back up the original next to it, and add Vellum to Prism's version list" + data + ".";
+    }
+
     public static Report restore(PrismLocator.Candidate c) throws IOException {
+        if (c.kind() == PrismLocator.Kind.APPIMAGE) {
+            Report report = new Report();
+            report.merge(AppImageFlow.restore(c));
+            report.note("The Vellum version list in Prism's cache was left in place. Restart Prism.");
+            return report;
+        }
         Report report = new Report();
         PrismPatcher.Result r = PrismPatcher.restore(c.program());
         for (String l : r.lines()) {

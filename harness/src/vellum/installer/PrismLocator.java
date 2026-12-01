@@ -24,7 +24,12 @@ public final class PrismLocator {
         }
     }
 
-    public record Env(String osName, Path home, Path root, Map<String, String> vars, Predicate<Path> executable, Predicate<Path> writable) {
+    public record Env(String osName, Path home, Path root, Map<String, String> vars, Predicate<Path> executable, Predicate<Path> writable,
+            PrismProcs.Reader procs, PrismProcs.Runner runner) {
+        public Env(String osName, Path home, Path root, Map<String, String> vars, Predicate<Path> executable, Predicate<Path> writable) {
+            this(osName, home, root, vars, executable, writable, PrismProcs.none(), PrismProcs.noRunner());
+        }
+
         public static Env system() {
             Map<String, String> v = new java.util.HashMap<>();
             for (String k : List.of("XDG_DATA_HOME", "LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)", "APPDATA", "PRISMLAUNCHER_DATA_DIR")) {
@@ -33,12 +38,27 @@ public final class PrismLocator {
                     v.put(k, s);
                 }
             }
-            Path root = Path.of(System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win") ? System.getenv().getOrDefault("SystemDrive", "C:") + "\\" : "/");
-            return new Env(System.getProperty("os.name", ""), Path.of(System.getProperty("user.home", ".")), root, v, Files::isExecutable, Files::isWritable);
+            boolean win = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+            Path root = Path.of(win ? System.getenv().getOrDefault("SystemDrive", "C:") + "\\" : "/");
+            Env base = new Env(System.getProperty("os.name", ""), Path.of(System.getProperty("user.home", ".")), root, v, Files::isExecutable,
+                    Files::isWritable, null, PrismProcs.system());
+            return base;
         }
 
         public static Env of(String os, Path home, Path root, Map<String, String> vars) {
             return new Env(os, home, root, vars, Files::isExecutable, Files::isWritable);
+        }
+
+        public Env withProcs(PrismProcs.Reader r) {
+            return new Env(osName, home, root, vars, executable, writable, r, runner);
+        }
+
+        public Env withRunner(PrismProcs.Runner r) {
+            return new Env(osName, home, root, vars, executable, writable, procs, r);
+        }
+
+        public PrismProcs.Reader reader() {
+            return procs == null ? PrismProcs.forOs(this) : procs;
         }
 
         public boolean windows() {
@@ -56,20 +76,26 @@ public final class PrismLocator {
         }
     }
 
-    public record Candidate(Kind kind, String label, Path program, Path dataDir, String blocked, PrismPatcher.Status status) {
+    public record Candidate(Kind kind, String label, Path program, Path dataDir, String blocked, PrismPatcher.Status status, List<String> sources,
+            String dataSource, boolean running, long pid, String icon, String categories, String text) {
+        public Candidate(Kind kind, String label, Path program, Path dataDir, String blocked, PrismPatcher.Status status) {
+            this(kind, label, program, dataDir, blocked, status, List.of(), "", false, 0, "", "", "");
+        }
+
         public boolean canPatch() {
-            return blocked == null && (status.state() == PrismPatcher.State.UNPATCHED || status.state() == PrismPatcher.State.PARTIAL);
+            return blocked == null && !running && (status.state() == PrismPatcher.State.UNPATCHED || status.state() == PrismPatcher.State.PARTIAL);
         }
 
         public boolean patched() {
             return status.state() == PrismPatcher.State.PATCHED;
         }
 
+        public boolean usable() {
+            return blocked == null && status.state() != PrismPatcher.State.UNSUPPORTED;
+        }
+
         public String statusLine() {
-            if (blocked != null) {
-                return "Cannot patch: " + blocked;
-            }
-            return status.summary();
+            return PrismFlow.describe(this);
         }
 
         public String shortStatus() {
@@ -79,14 +105,53 @@ public final class PrismLocator {
             return switch (status.state()) {
                 case UNPATCHED -> "not patched";
                 case PATCHED -> "patched";
-                case PARTIAL -> "partly patched";
+                case PARTIAL -> kind == Kind.APPIMAGE ? "update available" : "partly patched";
                 case UNSUPPORTED -> "unsupported";
             };
         }
 
+        public Candidate withRunning(boolean r, long p) {
+            return new Candidate(kind, label, program, dataDir, blocked, status, sources, dataSource, r, p, icon, categories, text);
+        }
+
+        public Candidate withText(String t) {
+            return new Candidate(kind, label, program, dataDir, blocked, status, sources, dataSource, running, pid, icon, categories, t);
+        }
+
         @Override
         public String toString() {
-            return kind.label + ", " + shortStatus() + ": " + (kind == Kind.FLATPAK ? "Flatpak install" : program.toString());
+            if (!text.isEmpty()) {
+                return text;
+            }
+            return kind.label + (running ? ", running" : "") + ", " + shortStatus() + (kind == Kind.FLATPAK ? "" : ": " + program);
+        }
+    }
+
+    private static final class Acc {
+        Path program;
+        Kind kind;
+        final List<String> sources = new ArrayList<>();
+        Path data;
+        int rank = 99;
+        String dataSource = "";
+        boolean running;
+        long pid;
+        boolean mountOnly;
+        String icon = "";
+        String categories = "";
+
+        void source(String s) {
+            if (!sources.contains(s)) {
+                sources.add(s);
+            }
+        }
+
+        void data(Path d, int r, String why) {
+            if (d != null && r < rank) {
+                data = d;
+                rank = r;
+                dataSource = why;
+            }
         }
     }
 
@@ -245,31 +310,152 @@ public final class PrismLocator {
         return (x == null ? h.resolve(".local").resolve("share") : Path.of(x)).resolve("PrismLauncher");
     }
 
-    private static Candidate build(Env env, Kind kind, Path program) {
-        Path p = program.toAbsolutePath().normalize();
+    private static String shortPath(Env env, Path p) {
+        if (p == null) {
+            return "none yet";
+        }
+        Path h = env.home().toAbsolutePath().normalize();
+        Path n = p.toAbsolutePath().normalize();
+        return n.startsWith(h) && !n.equals(h) ? "~/" + h.relativize(n).toString().replace('\\', '/') : n.toString();
+    }
+
+    private static Candidate build(Env env, Acc a) {
+        Path p = a.program.toAbsolutePath().normalize();
+        Kind kind = a.kind;
         String blocked = null;
+        PrismPatcher.Status st;
         if (kind == Kind.FLATPAK) {
             blocked = "Flatpak installs are read-only, so Prism cannot be patched there. Use the native package or the portable tarball instead.";
+            st = new PrismPatcher.Status(PrismPatcher.State.UNSUPPORTED, "Cannot patch", List.of());
+        } else if (a.mountOnly) {
+            blocked = "Prism is running from a temporary AppImage mount, so the AppImage file is unknown. Close Prism and look again.";
+            st = new PrismPatcher.Status(PrismPatcher.State.UNSUPPORTED, "Cannot patch", List.of());
         } else if (kind == Kind.APPIMAGE) {
-            blocked = "An .AppImage file is a read-only image. Extract it with: " + p.getFileName()
-                    + " --appimage-extract, then choose the squashfs-root folder, or use the portable tarball.";
-        } else if (!env.writable().test(p) || !env.writable().test(p.getParent())) {
-            blocked = p + " is not writable for you (it needs permission, for example a system folder). Run the installer with permission to write there.";
+            st = AppImageFlow.status(p);
+            if (!env.writable().test(p.getParent())) {
+                blocked = p.getParent() + " is not writable for you, so the patched copy cannot be created next to the AppImage. Run the installer with permission to write there.";
+            }
+        } else {
+            st = PrismPatcher.status(p);
+            if (!env.writable().test(p) || !env.writable().test(p.getParent())) {
+                blocked = p + " is not writable for you (it needs permission, for example a system folder). Run the installer with permission to write there.";
+            }
         }
-        PrismPatcher.Status st = kind == Kind.FLATPAK || kind == Kind.APPIMAGE
-                ? new PrismPatcher.Status(PrismPatcher.State.UNSUPPORTED, "Cannot patch", List.of()) : PrismPatcher.status(p);
-        Path data = kind == Kind.FLATPAK ? null : dataDirFor(env, p);
+        if (kind != Kind.FLATPAK && a.data == null) {
+            Path d = kind == Kind.APPIMAGE ? standardData(env) : dataDirFor(env, p);
+            if (d != null) {
+                a.data(d, d.equals(standardData(env)) ? 5 : 3, d.equals(standardData(env)) ? "standard location" : "portable layout");
+            }
+        }
         String label = kind == Kind.FLATPAK ? "Prism Launcher (Flatpak)" : "Prism Launcher " + p;
-        return new Candidate(kind, label, p, data, blocked, st);
+        Candidate c = new Candidate(kind, label, p, kind == Kind.FLATPAK ? null : a.data, blocked, st, List.copyOf(a.sources), a.dataSource, a.running,
+                a.pid, a.icon, a.categories, "");
+        return c.withText(describeLine(env, c));
+    }
+
+    static String describeLine(Env env, Candidate c) {
+        StringBuilder sb = new StringBuilder(c.kind().label);
+        if (c.running()) {
+            sb.append(", running");
+        }
+        sb.append(", ").append(c.shortStatus());
+        if (c.kind() != Kind.FLATPAK) {
+            sb.append(", data: ").append(shortPath(env, c.dataDir()));
+        }
+        return sb.toString();
+    }
+
+    public static Path standardData(Env env) {
+        Path std = defaultDataDir(env);
+        return Files.isDirectory(std) ? std.toAbsolutePath().normalize() : null;
     }
 
     public static Candidate rebuild(Env env, Candidate c) {
-        return build(env, c.kind(), c.program());
+        Acc a = new Acc();
+        a.program = c.program();
+        a.kind = c.kind();
+        a.sources.addAll(c.sources());
+        a.data = c.dataDir();
+        a.rank = c.dataDir() == null ? 99 : 0;
+        a.dataSource = c.dataSource();
+        a.running = c.running();
+        a.pid = c.pid();
+        a.icon = c.icon();
+        a.categories = c.categories();
+        return build(env, a);
+    }
+
+    public static List<Candidate> refreshRunning(Env env, List<Candidate> list) {
+        List<PrismProcs.Running> run = PrismProcs.findPrism(env.reader().read(), ProcessHandle.current().pid());
+        List<Candidate> out = new ArrayList<>();
+        for (Candidate c : list) {
+            PrismProcs.Running m = null;
+            for (PrismProcs.Running r : run) {
+                if (r.program().toAbsolutePath().normalize().equals(c.program())) {
+                    m = r;
+                }
+            }
+            Candidate n = c.withRunning(m != null, m == null ? 0 : m.pid());
+            out.add(n.withText(describeLine(env, n)));
+        }
+        return out;
+    }
+
+    private static Acc acc(Map<Path, Acc> map, Path program, Kind kind) {
+        Path n = program.toAbsolutePath().normalize();
+        Acc a = map.get(n);
+        if (a == null) {
+            a = new Acc();
+            a.program = n;
+            a.kind = kind;
+            map.put(n, a);
+        } else if (a.kind == Kind.CUSTOM || a.kind == Kind.PORTABLE) {
+            a.kind = kind == Kind.CUSTOM ? a.kind : kind;
+        }
+        return a;
+    }
+
+    private static boolean isAppImageFile(Path f) {
+        String n = f.getFileName().toString().toLowerCase(Locale.ROOT);
+        return Files.isRegularFile(f) && n.contains("prism") && n.endsWith(".appimage");
+    }
+
+    private static List<Path> appImageDirs(Env env) {
+        Path h = env.home();
+        return List.of(h.resolve("Applications"), h.resolve("Downloads"), h.resolve(".local").resolve("bin"), h.resolve("bin"), h.resolve("Desktop"),
+                under(env, "opt"));
+    }
+
+    private static void scanAppImages(Path dir, int depth, List<Path> out) {
+        if (depth < 0 || !Files.isDirectory(dir)) {
+            return;
+        }
+        try (Stream<Path> s = Files.list(dir)) {
+            for (Path f : (Iterable<Path>) s.sorted()::iterator) {
+                if (isAppImageFile(f)) {
+                    out.add(f);
+                } else if (Files.isDirectory(f) && depth > 0 && !Files.isSymbolicLink(f)) {
+                    scanAppImages(f, depth - 1, out);
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+        }
+    }
+
+    private static List<Path> desktopDirs(Env env) {
+        List<Path> d = new ArrayList<>();
+        String x = env.var("XDG_DATA_HOME");
+        d.add((x == null ? env.home().resolve(".local").resolve("share") : Path.of(x)).resolve("applications"));
+        d.add(env.home().resolve(".local").resolve("share").resolve("applications"));
+        d.add(under(env, "usr/share/applications"));
+        d.add(under(env, "usr/local/share/applications"));
+        d.add(env.home().resolve(".local/share/flatpak/exports/share/applications"));
+        d.add(under(env, "var/lib/flatpak/exports/share/applications"));
+        return d;
     }
 
     public static List<Candidate> detect(Env env) {
-        List<Candidate> out = new ArrayList<>();
-        List<Path> seen = new ArrayList<>();
+        Map<Path, Acc> map = new java.util.LinkedHashMap<>();
         for (Path dir : searchDirs(env)) {
             List<Path> found = new ArrayList<>();
             boolean wide = dir.equals(env.home()) || dir.getFileName() != null && List.of("downloads", "desktop", "applications").contains(dir.getFileName().toString().toLowerCase(Locale.ROOT));
@@ -285,66 +471,110 @@ public final class PrismLocator {
             }
             for (Path p : found) {
                 Path n = p.toAbsolutePath().normalize();
-                if (seen.contains(n) || !env.windows() && !env.mac() && !env.executable().test(n)) {
+                if (!env.windows() && !env.mac() && !env.executable().test(n)) {
                     continue;
                 }
-                seen.add(n);
-                out.add(build(env, classify(env, n), n));
+                acc(map, n, classify(env, n)).source("found on disk");
             }
         }
-        flatpak(env, out);
-        appImages(env, out, seen);
+        if (!env.windows() && !env.mac()) {
+            for (Path dir : appImageDirs(env)) {
+                List<Path> files = new ArrayList<>();
+                scanAppImages(dir, 2, files);
+                for (Path f : files) {
+                    acc(map, f, Kind.APPIMAGE).source("found on disk");
+                }
+            }
+        }
+        if (!env.windows() && !env.mac()) {
+            for (Path dir : List.of(under(env, "var/lib/flatpak/app/" + FLATPAK_ID), env.home().resolve(".local/share/flatpak/app/" + FLATPAK_ID),
+                    env.home().resolve(".var/app/" + FLATPAK_ID))) {
+                if (Files.isDirectory(dir)) {
+                    acc(map, dir, Kind.FLATPAK).source("Flatpak folder");
+                    break;
+                }
+            }
+        }
+        for (DesktopEntries.Entry e : DesktopEntries.read(desktopDirs(env))) {
+            String prog = e.program(env.home());
+            if (e.flatpak(env.home())) {
+                Path fp = env.home().resolve(".var/app/" + FLATPAK_ID);
+                acc(map, fp, Kind.FLATPAK).source("desktop entry " + e.file().getFileName());
+                continue;
+            }
+            if (prog == null || !prog.contains("/") && !prog.contains("\\")) {
+                continue;
+            }
+            Path pp = Path.of(prog);
+            if (!pp.isAbsolute() || !Files.exists(pp)) {
+                continue;
+            }
+            Kind k = pp.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".appimage") ? Kind.APPIMAGE : classify(env, pp);
+            if (k != Kind.APPIMAGE && !PrismProcs.isBinaryName(prog)) {
+                continue;
+            }
+            Acc a = acc(map, pp, k);
+            a.source("desktop entry " + e.file().getFileName());
+            String d = e.dataDir(env.home());
+            if (d != null) {
+                a.data(PrismProcs.resolve(d, env.home()), 2, "desktop entry");
+            }
+            if (!e.icon().isEmpty() && a.icon.isEmpty()) {
+                a.icon = e.icon();
+            }
+            if (!e.categories().isEmpty() && a.categories.isEmpty()) {
+                a.categories = e.categories();
+            }
+        }
+        for (PrismProcs.Running r : PrismProcs.findPrism(env.reader().read(), ProcessHandle.current().pid())) {
+            Path pp = r.program();
+            Kind k = pp.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".appimage") ? Kind.APPIMAGE : r.mountOnly() ? Kind.CUSTOM : classify(env, pp);
+            Acc a = acc(map, pp, k);
+            a.source("running");
+            a.running = true;
+            a.pid = r.pid();
+            a.mountOnly = r.mountOnly();
+            if (r.dataDir() != null) {
+                a.data(r.dataDir(), 1, "process argument");
+            }
+        }
+        String over = env.var("PRISMLAUNCHER_DATA_DIR");
+        List<Candidate> out = new ArrayList<>();
+        for (Acc a : map.values()) {
+            if (a.kind != Kind.FLATPAK && a.data == null && over != null && Files.isDirectory(Path.of(over))) {
+                a.data(Path.of(over).toAbsolutePath().normalize(), 4, "environment");
+            }
+            out.add(build(env, a));
+        }
+        out.sort((x, y) -> Integer.compare(order(x), order(y)));
         return out;
     }
 
-    private static void flatpak(Env env, List<Candidate> out) {
-        if (env.windows() || env.mac()) {
-            return;
+    private static int order(Candidate c) {
+        int o = c.running() ? 0 : 1;
+        if (c.kind() == Kind.FLATPAK || c.blocked() != null) {
+            o += 4;
         }
-        for (Path p : List.of(under(env, "var/lib/flatpak/app/" + FLATPAK_ID), env.home().resolve(".local/share/flatpak/app/" + FLATPAK_ID),
-                env.home().resolve(".var/app/" + FLATPAK_ID))) {
-            if (Files.isDirectory(p)) {
-                out.add(build(env, Kind.FLATPAK, p));
-                return;
-            }
-        }
-    }
-
-    private static void appImages(Env env, List<Candidate> out, List<Path> seen) {
-        if (env.windows() || env.mac()) {
-            return;
-        }
-        for (Path dir : List.of(env.home(), env.home().resolve("Downloads"), env.home().resolve("Applications"), env.home().resolve("Desktop"),
-                env.home().resolve(".local").resolve("bin"), env.home().resolve("bin"))) {
-            if (!Files.isDirectory(dir)) {
-                continue;
-            }
-            try (Stream<Path> s = Files.list(dir)) {
-                for (Path f : (Iterable<Path>) s.sorted()::iterator) {
-                    String n = f.getFileName().toString().toLowerCase(Locale.ROOT);
-                    if (Files.isRegularFile(f) && n.contains("prism") && n.endsWith(".appimage")) {
-                        out.add(build(env, Kind.APPIMAGE, f));
-                    }
-                }
-            } catch (IOException | RuntimeException ignored) {
-            }
-        }
+        return o;
     }
 
     public static Candidate choose(Env env, Path picked) throws IOException {
         Path p = picked.toAbsolutePath().normalize();
         String lower = p.getFileName() == null ? "" : p.getFileName().toString().toLowerCase(Locale.ROOT);
+        Map<Path, Acc> map = new java.util.LinkedHashMap<>();
         if (Files.isRegularFile(p)) {
-            if (lower.endsWith(".appimage")) {
-                return build(env, Kind.APPIMAGE, p);
-            }
-            return build(env, classifyChosen(env, p), p);
+            Kind k = lower.endsWith(".appimage") ? Kind.APPIMAGE : classifyChosen(env, p);
+            Acc a = acc(map, p, k);
+            a.source("chosen");
+            return build(env, a);
         }
         if (!Files.isDirectory(p)) {
             throw new IOException(p + " does not exist.");
         }
         if (p.toString().replace('\\', '/').contains("/flatpak/app/" + FLATPAK_ID) || p.endsWith(".var/app/" + FLATPAK_ID)) {
-            return build(env, Kind.FLATPAK, p);
+            Acc a = acc(map, p, Kind.FLATPAK);
+            a.source("chosen");
+            return build(env, a);
         }
         List<Path> found = new ArrayList<>();
         scan(p, 2, found);
@@ -358,14 +588,25 @@ public final class PrismLocator {
             }
         }
         if (found.isEmpty()) {
-            throw new IOException("No Prism program (prismlauncher) was found in " + p + " or two levels below it.");
+            List<Path> images = new ArrayList<>();
+            scanAppImages(p, 2, images);
+            if (!images.isEmpty()) {
+                Acc a = acc(map, images.get(0), Kind.APPIMAGE);
+                a.source("chosen");
+                return build(env, a);
+            }
+            throw new IOException("No Prism program (prismlauncher or a Prism AppImage) was found in " + p + " or two levels below it.");
         }
+        Path pick = found.get(0);
         for (Path f : found) {
             if (PrismPatcher.status(f).state() != PrismPatcher.State.UNSUPPORTED) {
-                return build(env, classifyChosen(env, f), f);
+                pick = f;
+                break;
             }
         }
-        return build(env, classifyChosen(env, found.get(0)), found.get(0));
+        Acc a = acc(map, pick, classifyChosen(env, pick));
+        a.source("chosen");
+        return build(env, a);
     }
 
     private static Kind classifyChosen(Env env, Path p) {

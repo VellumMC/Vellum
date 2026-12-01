@@ -612,7 +612,7 @@ public class InstallerUiTest {
         Scene s = v.scene();
         MixinTestSupport.eq("two Prism programs detected", 2, v.prismCandidates().size());
         MixinTestSupport.check("dropdown labels carry kind and status", v.prismSelect.items().stream().allMatch(t -> t.contains("not patched")));
-        MixinTestSupport.eq("status shows not patched", "Not patched", v.prismStatus.text());
+        MixinTestSupport.check("status says what Patch will do", v.prismStatus.text().startsWith("Will patch"));
         MixinTestSupport.eq("install turns into patch", "Patch Prism", v.install.text());
         MixinTestSupport.check("patch enabled and restore disabled", v.install.enabled() && !v.prismRestore.enabled());
         MixinTestSupport.eq("prism focus order", List.of("theme", "versions", "minecraft", "prereleases", "tabs", "prism", "prism-select", "prism-choose",
@@ -654,11 +654,9 @@ public class InstallerUiTest {
 
         Path base2 = fresh("pui");
         Path home2 = Files.createDirectories(base2.resolve("home"));
-        Files.createDirectories(home2.resolve("Downloads"));
-        Files.write(home2.resolve("Downloads/PrismLauncher-x86_64.AppImage"), new byte[100]);
         Files.createDirectories(home2.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
         AppView b = prismView(PrismLocator.Env.of("Linux", home2, Files.createDirectories(base2.resolve("root")), java.util.Map.of()), bundled);
-        MixinTestSupport.check("blocked installs are listed but not patchable", b.prismCandidates().size() == 2 && !b.install.enabled() && b.prismStatus.tone() == 2
+        MixinTestSupport.check("blocked installs are listed but not patchable", b.prismCandidates().size() == 1 && !b.install.enabled() && b.prismStatus.tone() == 2
                 && b.prismStatus.text().startsWith("Cannot patch"));
         click(b.scene(), b.install);
         MixinTestSupport.check("a blocked install does nothing", !b.busy() && b.message.kind() == Message.Kind.NONE);

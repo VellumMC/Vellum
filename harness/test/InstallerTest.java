@@ -1026,7 +1026,7 @@ public class InstallerTest {
         java.util.function.Function<Path, PrismLocator.Candidate> by = p -> found.stream().filter(c -> c.program().equals(p.toAbsolutePath().normalize())).findFirst().orElse(null);
         MixinTestSupport.check("portable tarball found", by.apply(portable) != null && by.apply(portable).kind() == PrismLocator.Kind.PORTABLE);
         MixinTestSupport.eq("portable data folder is UserData", portable.getParent().getParent().resolve("UserData").toAbsolutePath().normalize(), by.apply(portable).dataDir());
-        MixinTestSupport.check("portable is patchable", by.apply(portable).canPatch() && by.apply(portable).statusLine().equals("Not patched"));
+        MixinTestSupport.check("portable is patchable", by.apply(portable).canPatch() && by.apply(portable).statusLine().startsWith("Will patch"));
         MixinTestSupport.check("extracted AppImage found", by.apply(squash) != null && by.apply(squash).kind() == PrismLocator.Kind.EXTRACTED_APPIMAGE && by.apply(squash).canPatch());
         PrismLocator.Candidate nat = by.apply(nativeBin);
         MixinTestSupport.check("native package found and blocked for permission", nat != null && nat.kind() == PrismLocator.Kind.NATIVE && !nat.canPatch()
@@ -1034,8 +1034,8 @@ public class InstallerTest {
         MixinTestSupport.check("user bin found", by.apply(userBin) != null && by.apply(userBin).kind() == PrismLocator.Kind.USER);
         MixinTestSupport.check("non executable script ignored", by.apply(script) == null);
         PrismLocator.Candidate ai = by.apply(appimage);
-        MixinTestSupport.check("AppImage refused with extraction guidance", ai != null && ai.kind() == PrismLocator.Kind.APPIMAGE && !ai.canPatch()
-                && ai.blocked().contains("--appimage-extract") && ai.blocked().contains("squashfs-root"));
+        MixinTestSupport.check("AppImage is patchable by extraction", ai != null && ai.kind() == PrismLocator.Kind.APPIMAGE && ai.canPatch() && ai.blocked() == null
+                && ai.statusLine().contains("Will extract the AppImage") && ai.statusLine().contains("squashfs-root"));
         PrismLocator.Candidate fp = found.stream().filter(c -> c.kind() == PrismLocator.Kind.FLATPAK).findFirst().orElse(null);
         MixinTestSupport.check("Flatpak refused as read-only", fp != null && !fp.canPatch() && fp.blocked().contains("read-only") && fp.dataDir() == null);
         MixinTestSupport.check("labels say kind and status", nat.toString().contains("Native package") && by.apply(portable).toString().contains("not patched"));
@@ -1060,7 +1060,7 @@ public class InstallerTest {
         MixinTestSupport.check("choose a folder searches below it", c2.program().equals(portable.toAbsolutePath().normalize()));
         PrismLocator.Candidate c3 = PrismLocator.choose(env, home.resolve("Downloads/squashfs-root"));
         MixinTestSupport.check("choose squashfs-root", c3.program().equals(squash.toAbsolutePath().normalize()) && c3.kind() == PrismLocator.Kind.EXTRACTED_APPIMAGE);
-        MixinTestSupport.check("choose an AppImage file is refused", PrismLocator.choose(env, appimage).blocked().contains("--appimage-extract"));
+        MixinTestSupport.check("choose an AppImage file", PrismLocator.choose(env, appimage).kind() == PrismLocator.Kind.APPIMAGE && PrismLocator.choose(env, appimage).blocked() == null);
         fails("choose a missing path", thrown(() -> PrismLocator.choose(env, home.resolve("nothing"))), "does not exist");
         Path emptyDir = Files.createDirectories(home.resolve("emptydir/a/b"));
         fails("choose a folder without Prism", thrown(() -> PrismLocator.choose(env, home.resolve("emptydir"))), "No Prism program");
@@ -1224,7 +1224,8 @@ public class InstallerTest {
         Path cdata = Files.createDirectories(chome.resolve(".local/share/PrismLauncher"));
         out.setLength(0);
         MixinTestSupport.eq("status lists the program", 0, cli2(out, err, cenv, bd, "--cli", "prism-status"));
-        MixinTestSupport.check("status line has the path and Not patched", out.toString().contains(cprog.toAbsolutePath().normalize().toString()) && out.toString().contains("Not patched"));
+        MixinTestSupport.check("status line has the path and the plan", out.toString().contains(cprog.toAbsolutePath().normalize().toString()) && out.toString().contains("Will patch")
+                && out.toString().contains("seen: found on disk"));
         out.setLength(0);
         MixinTestSupport.eq("patch auto", 0, cli2(out, err, cenv, bd, "--cli", "prism-patch", "--prism", "auto", "--offline"));
         MixinTestSupport.check("patch output names the backup", out.toString().contains(".vellum-orig") && out.toString().contains("Done."));

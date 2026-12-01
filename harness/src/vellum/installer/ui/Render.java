@@ -201,7 +201,6 @@ public final class Render {
                 }
                 case "prism-blocked" -> {
                     Files.createDirectories(home.resolve("Downloads"));
-                    Files.write(home.resolve("Downloads/PrismLauncher-Linux-x86_64.AppImage"), new byte[2048]);
                     Files.createDirectories(home.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
                 }
                 default -> {
