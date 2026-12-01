@@ -112,7 +112,14 @@ public final class PrismPatcher {
                 return new Status(State.OUTDATED, "Patched (older version), update available", old.details());
             }
         }
+        if (st.state() == State.PATCHED && missing(data, PrismPatchSet.standard())) {
+            return new Status(State.OUTDATED, "Patched (older version), update available", st.details());
+        }
         return st;
+    }
+
+    private static boolean missing(byte[] data, List<PrismPatchSet.Target> targets) {
+        return targets.stream().anyMatch(t -> !t.required() && find(data, t.old()).size() == t.expected());
     }
 
     public static Status status(Path file) {

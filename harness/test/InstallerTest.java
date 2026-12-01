@@ -1631,6 +1631,27 @@ public class InstallerTest {
         MixinTestSupport.check("usage documents the exit codes", Cli.usage().contains("3 Prism is running"));
     }
 
+    static void extractedRunningTests() throws Exception {
+        RUNS.set(0);
+        PrismLocator.forgetSession();
+        Pick pk = bundled("0.0.1-test", "26.3").pick(null);
+        Fx fx = appFixture("xrun", fakeExtract(0, false), PrismProcs.none());
+        PrismFlow.patch(NOTHING, AGENT, only(fx.env()), pk, fx.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        Path bin = fx.appDir().resolve("PrismLauncher-Vellum/squashfs-root/shared/bin/prismlauncher");
+        PrismProcs.Reader procs = () -> List.of(proc(12, 1, bin, fx.home(), bin.toString(), "-d", fx.data().toString()));
+        PrismLocator.Env running = fx.env().withProcs(procs);
+        PrismLocator.Candidate c = only(running);
+        MixinTestSupport.check("the extracted copy counts as the AppImage running", c.kind() == PrismLocator.Kind.APPIMAGE && c.running());
+        MixinTestSupport.check("a chosen AppImage sees it too", PrismLocator.choose(running, fx.image()).running());
+        Throwable[] p = thrown(() -> PrismFlow.patch(NOTHING, AGENT, c, pk, running, PrismFlow.DEFAULTS, Progress.NONE));
+        MixinTestSupport.check("patch refused while the copy runs", p[0] instanceof PrismRunningException);
+        Throwable[] r = thrown(() -> PrismFlow.restore(c));
+        MixinTestSupport.check("restore refused while the copy runs", r[0] instanceof PrismRunningException
+                && r[0].getMessage().equals("Prism is running. Close it, then press Restore original.") && Files.exists(bin));
+        PrismFlow.restore(only(fx.env()));
+        PrismLocator.forgetSession();
+    }
+
     static String cliOut(PrismLocator.Env env, Bundled bd, String... args) {
         StringBuilder out = new StringBuilder();
         cli2(out, new StringBuilder(), env, bd, args);
@@ -1690,7 +1711,7 @@ public class InstallerTest {
                 && !new String(now, StandardCharsets.ISO_8859_1).contains("net.vellum"));
         MixinTestSupport.check("the backup is untouched", java.util.Arrays.equals(orig, Files.readAllBytes(PrismPatcher.backupOf(f))));
         var rec = json(PrismPatcher.recordOf(f));
-        MixinTestSupport.check("record carries the patch set and the new hash", rec.get("patchSet").equals(2L) && rec.get("patchedSha256").equals(hex("SHA-256", now)) && rec.get("originalSha256").equals(hex("SHA-256", orig)));
+        MixinTestSupport.check("record carries the patch set and the new hash", rec.get("patchSet").equals((long) PrismPatchSet.CURRENT) && rec.get("patchedSha256").equals(hex("SHA-256", now)) && rec.get("originalSha256").equals(hex("SHA-256", orig)));
         PrismPatcher.restore(f);
         MixinTestSupport.check("restore after the update gives the original", java.util.Arrays.equals(orig, Files.readAllBytes(f)));
 
@@ -1727,6 +1748,41 @@ public class InstallerTest {
         Report rep = PrismFlow.patch(NOTHING, AGENT, c, pk, fx.env(), PrismFlow.DEFAULTS, Progress.NONE);
         MixinTestSupport.check("the extraction and patch are redone in the same folder", RUNS.get() == 2 && rep.text().contains("older version of this installer") && only(fx.env()).patched()
                 && new String(Files.readAllBytes(bin), StandardCharsets.ISO_8859_1).contains("//vellummc.github.io/m"));
+    }
+
+    static void uidPatternTests() throws Exception {
+        String old = PrismPatchSet.UID_PATTERN;
+        String now = PrismPatchSet.UID_PATTERN_PATCHED;
+        MixinTestSupport.eq("uid patterns have the same length", old.length(), now.length());
+        var rx = java.util.regex.Pattern.compile(now);
+        MixinTestSupport.check("the site uid and normal uids are accepted", rx.matcher(PrismPatchSet.SITE_UID).matches()
+                && rx.matcher("net.minecraft").matches() && rx.matcher("net.fabricmc.fabric-loader").matches() && rx.matcher("org.lwjgl3").matches());
+        MixinTestSupport.check("spaces and empty segments are still refused", !rx.matcher("a b").matches() && !rx.matcher("a..b").matches()
+                && !rx.matcher("").matches());
+
+        byte[] base = binary(43, true, 1, 1, true);
+        byte[] wide = old.getBytes(StandardCharsets.UTF_16LE);
+        byte[] orig = java.util.Arrays.copyOf(base, base.length + wide.length + 4);
+        System.arraycopy(wide, 0, orig, base.length + 2, wide.length);
+        Path f = prog(fresh("uid"), "prismlauncher", orig, true);
+        PrismPatcher.patch(f, "9.9");
+        byte[] out = Files.readAllBytes(f);
+        MixinTestSupport.eq("the wide literal is replaced in place", now,
+                new String(out, base.length + 2, wide.length, StandardCharsets.UTF_16LE));
+        MixinTestSupport.check("patched with the pattern", PrismPatcher.status(f).state() == PrismPatcher.State.PATCHED);
+        PrismPatcher.restore(f);
+        MixinTestSupport.check("restore undoes the wide literal", java.util.Arrays.equals(orig, Files.readAllBytes(f)));
+
+        List<PrismPatchSet.Target> two = PrismPatchSet.standard().stream().filter(t -> !t.wide()).toList();
+        byte[] previous = applySet(orig, two);
+        Files.write(PrismPatcher.backupOf(f), orig);
+        Files.write(f, previous);
+        Files.writeString(PrismPatcher.recordOf(f), toJson(Map.of("formatVersion", 1L, "patchSet", 2L, "file", "prismlauncher",
+                "originalSha256", hex("SHA-256", orig), "patchedSha256", hex("SHA-256", previous), "installerVersion", "old",
+                "time", "2026-01-01T00:00:00Z", "patches", List.of())));
+        MixinTestSupport.check("patch set 2 shows an update", PrismPatcher.status(f).state() == PrismPatcher.State.OUTDATED);
+        PrismPatcher.patch(f, "9.9");
+        MixinTestSupport.check("the update adds the pattern", java.util.Arrays.equals(applySet(orig, PrismPatchSet.standard()), Files.readAllBytes(f)));
     }
 
     static void stickyTests() throws Exception {
@@ -1887,6 +1943,14 @@ public class InstallerTest {
             });
             MixinTestSupport.run("outdated", () -> {
                 outdatedTests();
+                return null;
+            });
+            MixinTestSupport.run("extracted running", () -> {
+                extractedRunningTests();
+                return null;
+            });
+            MixinTestSupport.run("uid pattern", () -> {
+                uidPatternTests();
                 return null;
             });
             MixinTestSupport.run("sticky", () -> {
