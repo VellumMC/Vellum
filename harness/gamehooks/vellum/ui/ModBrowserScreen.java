@@ -99,6 +99,7 @@ public final class ModBrowserScreen extends Screen {
         results = new PickList<>(width - 16, height - top - 22 - 34, top + 22, 30, hit -> {
         });
         results.columns(h -> h.description(), h -> label(h), h -> !installed(h), this::install);
+        results.viewButton("View page", this::viewPage);
         results.setX(8);
         addRenderableWidget(results);
         more = addRenderableWidget(Button.builder(Component.literal("Load more"), b -> load(true)).bounds(width / 2 - 62, height - 25, 60, 20).build());
@@ -233,6 +234,16 @@ public final class ModBrowserScreen extends Screen {
                 busy = false;
             }
         });
+    }
+
+    /** Opens the project on Modrinth, after the game's own "open this link?" question. */
+    void viewPage(Modrinth.Hit hit) {
+        String slug = hit.slug().isEmpty() ? hit.projectId() : hit.slug();
+        if (!slug.matches("[A-Za-z0-9._-]{1,64}")) {
+            status = "This mod has no page to open.";
+            return;
+        }
+        net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create("https://modrinth.com/mod/" + slug));
     }
 
     void install(Modrinth.Hit hit) {

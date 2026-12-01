@@ -35,6 +35,14 @@ final class PickList<T> extends ObjectSelectionList<PickList.Row<T>> {
     Function<T, String> button;
     Function<T, Boolean> buttonPrimary;
     Consumer<T> press;
+    String viewLabel;
+    Consumer<T> view;
+
+    /** A plain button to the left of the main one. */
+    void viewButton(String label, Consumer<T> view) {
+        this.viewLabel = label;
+        this.view = view;
+    }
 
     /** Adds a note column and a button at the end of every row: label is null for none, primary paints it purple. */
     void columns(Function<T, String> note, Function<T, String> button, Function<T, Boolean> primary, Consumer<T> press) {
@@ -146,7 +154,16 @@ final class PickList<T> extends ObjectSelectionList<PickList.Row<T>> {
                 g.text(font, label, bx + (64 - font.width(label)) / 2, y + (h - 8) / 2, Style.WHITE);
                 right = bx - 6;
             }
-            int noteX = list.note == null ? right : x + w * 11 / 20;
+            if (list.view != null) {
+                int vx = right - 70;
+                int vy = y + (h - 18) / 2;
+                boolean over = mouseX >= vx && mouseX < vx + 70 && mouseY >= vy && mouseY < vy + 18;
+                g.fill(vx, vy, vx + 70, vy + 18, 0xFF000000);
+                g.fill(vx + 1, vy + 1, vx + 69, vy + 17, over ? 0xFF7D7D7D : 0xFF6C6C6C);
+                g.text(font, list.viewLabel, vx + (70 - font.width(list.viewLabel)) / 2, y + (h - 8) / 2, Style.WHITE);
+                right = vx - 6;
+            }
+            int noteX = list.note == null ? right : x + w * (list.view != null ? 9 : 11) / (list.view != null ? 25 : 20);
             int room = Math.max(20, noteX - text - 6);
             int top = y + (h - 18) / 2;
             g.text(font, fit(title, room), text, top, Style.WHITE);
@@ -158,6 +175,18 @@ final class PickList<T> extends ObjectSelectionList<PickList.Row<T>> {
 
         @Override
         public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubled) {
+            if (list.view != null) {
+                int right = getContentX() + getContentWidth() - 4;
+                if (list.button != null && list.button.apply(value) != null) {
+                    right = getContentX() + getContentWidth() - 76;
+                }
+                int vx = right - 70;
+                int vy = getContentY() + (getContentHeight() - 2 - 18) / 2;
+                if (event.x() >= vx && event.x() < vx + 70 && event.y() >= vy && event.y() < vy + 18) {
+                    list.view.accept(value);
+                    return true;
+                }
+            }
             if (list.button != null && list.press != null && list.button.apply(value) != null) {
                 int bx = getContentX() + getContentWidth() - 70;
                 int by = getContentY() + (getContentHeight() - 2 - 18) / 2;
