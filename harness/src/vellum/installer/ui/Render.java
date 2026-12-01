@@ -9,11 +9,16 @@ import java.util.List;
 import vellum.installer.Bundled;
 import vellum.installer.Hosts;
 import vellum.installer.Palette;
+import vellum.installer.PrismLocator;
+import vellum.installer.PrismPatcher;
 
 public final class Render {
     public record Options(Path out, boolean dark, int tab, String state, double scale, String hover, String focus, int width, int height,
             Path browseDir) {
     }
+
+    static final List<String> STATES = List.of("idle", "busy", "success", "error", "browse", "dropdown", "prism-none", "prism-found", "prism-patched", "prism-blocked");
+    private static final List<Path> TEMP = new java.util.ArrayList<>();
 
     private Render() {
     }
@@ -28,7 +33,7 @@ public final class Render {
     }
 
     public static String usage() {
-        return "Render: --render out.png [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown] "
+        return "Render: --render out.png [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown|prism-none|prism-found|prism-patched|prism-blocked] "
                 + "[--scale 1|2] [--hover id] [--focus id] [--size WxH] [--browse-dir folder]";
     }
 
@@ -72,7 +77,7 @@ public final class Render {
         if (out == null) {
             throw new IllegalArgumentException("--render needs an output file");
         }
-        if (!List.of("idle", "busy", "success", "error", "browse", "dropdown").contains(state)) {
+        if (!STATES.contains(state)) {
             throw new IllegalArgumentException("unknown state " + state);
         }
         if (scale < 1 || scale > 4) {
@@ -92,13 +97,19 @@ public final class Render {
         Scene scene = new Scene();
         scene.setPalette(Palette.of(o.dark()), false);
         Bundled bundled = Bundled.fromResources();
-        AppView view = new AppView(scene, Hosts.standard(), bundled, Runnable::run);
+        PrismLocator.Env env = fixture(o.state());
+        AppView view = new AppView(scene, Hosts.standard(), bundled, Runnable::run, env);
         scene.resize(o.width(), o.height());
         view.setCatalog(Demo.catalog(bundled));
         view.refreshThemeLabel();
         view.log.add("Reading the version list...");
         view.log.add("Ready.");
         view.tabs.select(o.tab());
+        if (o.state().startsWith("prism-")) {
+            view.tabs.select(0);
+            view.prism.choose();
+            view.setPrism(PrismLocator.detect(env), null);
+        }
         scene.tick(5000);
         apply(view, o);
         scene.tick(5000);
@@ -155,6 +166,53 @@ public final class Render {
         s.relayout();
     }
 
+    public static synchronized void cleanup() {
+        for (Path p : TEMP) {
+            try (var s = Files.walk(p)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(x -> x.toFile().delete());
+            } catch (IOException ignored) {
+            }
+        }
+        TEMP.clear();
+    }
+
+    private static Path program(Path dir, String rel) throws IOException {
+        Path f = dir.resolve(rel);
+        Files.createDirectories(f.getParent());
+        Files.write(f, Demo.binary());
+        f.toFile().setExecutable(true);
+        return f;
+    }
+
+    private static synchronized PrismLocator.Env fixture(String state) {
+        try {
+            Path root = Files.createTempDirectory("vr");
+            TEMP.add(root);
+            Path home = Files.createDirectories(root.resolve("home"));
+            PrismLocator.Env env = PrismLocator.Env.of("Linux", home, Files.createDirectories(root.resolve("root")), java.util.Map.of());
+            switch (state) {
+                case "prism-found", "prism-patched" -> {
+                    Files.createDirectories(home.resolve(".local/share/PrismLauncher/instances"));
+                    Path main = program(home, "PrismLauncher/bin/prismlauncher");
+                    program(home, "Downloads/squashfs-root/shared/bin/prismlauncher");
+                    if (state.equals("prism-patched")) {
+                        PrismPatcher.patch(main, "render");
+                    }
+                }
+                case "prism-blocked" -> {
+                    Files.createDirectories(home.resolve("Downloads"));
+                    Files.write(home.resolve("Downloads/PrismLauncher-Linux-x86_64.AppImage"), new byte[2048]);
+                    Files.createDirectories(home.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
+                }
+                default -> {
+                }
+            }
+            return env;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public static BufferedImage image(Scene scene, double scale) {
         int w = (int) Math.ceil(scene.width() * scale);
         int h = (int) Math.ceil(scene.height() * scale);
@@ -167,8 +225,14 @@ public final class Render {
     }
 
     public static void write(Options o) throws IOException {
-        Scene scene = scene(o);
-        BufferedImage img = image(scene, o.scale());
+        Scene scene;
+        BufferedImage img;
+        try {
+            scene = scene(o);
+            img = image(scene, o.scale());
+        } finally {
+            cleanup();
+        }
         Path parent = o.out().toAbsolutePath().getParent();
         if (parent != null) {
             Files.createDirectories(parent);

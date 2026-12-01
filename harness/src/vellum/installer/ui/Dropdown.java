@@ -246,7 +246,7 @@ public final class Dropdown extends Widget {
         d.ring(x, y, w, h, arc, focusAnim.get());
         java.awt.Shape old = d.g.getClip();
         d.g.clip(new java.awt.geom.Rectangle2D.Float(x + 8, y, w - 40, h));
-        d.textLeftMid(selectedText(), x + 14, y, h, Type.body(13.5f, false), enabled() ? c.text : c.muted);
+        d.textLeftMid(TextWrap.fitRight(selectedText(), Type.body(13.5f, false), w - 52), x + 14, y, h, Type.body(13.5f, false), enabled() ? c.text : c.muted);
         d.g.setClip(old);
         d.chevron(x + w - 20, y + h / 2f, 4.5f, Colors.over(c.muted, c.violet, openAnim.get()), openAnim.get() > 0.5f);
     }

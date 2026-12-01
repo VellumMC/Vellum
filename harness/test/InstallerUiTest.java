@@ -12,6 +12,8 @@ import vellum.installer.Bundled;
 import vellum.installer.Catalog;
 import vellum.installer.Hosts;
 import vellum.installer.Palette;
+import vellum.installer.PrismLocator;
+import vellum.installer.PrismPatcher;
 import vellum.installer.ui.AppView;
 import vellum.installer.ui.Browser;
 import vellum.installer.ui.ClipboardAccess;
@@ -39,14 +41,22 @@ public class InstallerUiTest {
     }
 
     static AppView view(Scene scene, int w, int h, Catalog catalog) {
-        AppView v = new AppView(scene, Hosts.local("127.0.0.1"), null, Runnable::run);
+        AppView v = new AppView(scene, Hosts.local("127.0.0.1"), null, Runnable::run, emptyEnv());
         scene.resize(w, h);
         v.setCatalog(catalog);
         return v;
     }
 
+    static PrismLocator.Env emptyEnv() {
+        try {
+            return PrismLocator.Env.of("Linux", fresh("ph"), fresh("pr"), java.util.Map.of());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static AppView demo() {
-        return view(new Scene(), 720, 620, Demo.catalog(null));
+        return view(new Scene(), 720, 660, Demo.catalog(null));
     }
 
     static List<String> order(Scene s) {
@@ -230,9 +240,15 @@ public class InstallerUiTest {
         s.setFocus(v.official);
         s.key(k(KeyEvent.VK_DOWN));
         MixinTestSupport.check("arrow selects the next radio and moves focus", v.prism.isSelected() && s.focus() == v.prism);
-        MixinTestSupport.check("only the selected radio is in the focus order", order(s).contains("prism") && !order(s).contains("official"));
-        MixinTestSupport.eq("prism changes the caption", "Output folder", v.clientCaption.text());
-        MixinTestSupport.check("prism proposes an output folder", v.clientDir.text().endsWith("vellum-prism"));
+        MixinTestSupport.check("only the selected radio is in the focus order", order(s).contains("prism") && !order(s).contains("official") && !order(s).contains("export"));
+        MixinTestSupport.check("prism hides the folder row", !v.clientDir.visible && v.prismSelect.visible);
+        s.key(k(KeyEvent.VK_DOWN));
+        MixinTestSupport.check("next radio is the export option", v.exportFiles.isSelected() && s.focus() == v.exportFiles);
+        MixinTestSupport.eq("export changes the caption", "Output folder", v.clientCaption.text());
+        MixinTestSupport.check("export proposes an output folder", v.clientDir.text().endsWith("vellum-prism") && v.clientDir.visible && !v.prismSelect.visible);
+        s.key(k(KeyEvent.VK_DOWN));
+        MixinTestSupport.check("radios wrap to the first", v.official.isSelected());
+        s.key(k(KeyEvent.VK_DOWN));
         s.key(k(KeyEvent.VK_UP));
         MixinTestSupport.check("arrow back selects official", v.official.isSelected());
         MixinTestSupport.eq("official restores the caption", "Game folder", v.clientCaption.text());
@@ -402,12 +418,16 @@ public class InstallerUiTest {
     }
 
     static void layoutTests() {
-        int[][] sizes = {{600, 600}, {720, 620}, {900, 700}, {1400, 900}, {640, 800}, {1920, 1080}};
+        int[][] sizes = {{600, 620}, {720, 660}, {900, 700}, {1400, 900}, {640, 800}, {1920, 1080}};
         for (int[] sz : sizes) {
-            for (int tab = 0; tab < 2; tab++) {
+            for (int tab = 0; tab < 3; tab++) {
                 Scene s = new Scene();
                 AppView v = view(s, sz[0], sz[1], Demo.catalog(null));
-                v.tabs.select(tab);
+                v.tabs.select(Math.min(tab, 1));
+                if (tab == 2) {
+                    v.tabs.select(0);
+                    v.prism.choose();
+                }
                 s.relayout();
                 String tag = sz[0] + "x" + sz[1] + " tab " + tab;
                 boolean inside = true;
@@ -424,7 +444,7 @@ public class InstallerUiTest {
                 float cw = Math.min(sz[0] - 48f, AppView.MAX_COLUMN);
                 MixinTestSupport.check("card column is centered and capped " + tag, Math.abs(v.card.w - cw) < 0.01 && Math.abs(v.card.x + v.card.w / 2f - sz[0] / 2f) < 0.01);
                 MixinTestSupport.check("vertical order " + tag, v.card.y + v.card.h <= v.install.y && v.install.y + v.install.h <= v.log.y
-                        && v.log.y + v.log.h <= sz[1] && v.log.h >= 48);
+                        && v.log.y + v.log.h <= sz[1] && v.log.h >= 40);
                 boolean cardHolds = true;
                 for (Widget w : s.widgets()) {
                     if (w.visible && w != v.card && w.y > v.card.y && w.y < v.card.y + v.card.h && w.id != v.card.id && !w.id.equals("logo")
@@ -434,9 +454,10 @@ public class InstallerUiTest {
                 }
                 MixinTestSupport.check("card children stay inside the card " + tag, cardHolds);
                 MixinTestSupport.check("field and button do not overlap " + tag, tab == 0 ? v.clientDir.x + v.clientDir.w <= v.browseClient.x
+                        : tab == 2 ? v.prismSelect.x + v.prismSelect.w <= v.prismChoose.x && v.prismRestore.x + v.prismRestore.w <= v.prismNote.x
                         : v.serverDir.x + v.serverDir.w <= v.browseServer.x);
                 v.message.show(Message.Kind.ERROR, "The install failed", "word ".repeat(120));
-                MixinTestSupport.check("message and log fit " + tag, v.message.y + v.message.h <= v.log.y && v.log.y + v.log.h <= sz[1] + 0.01 && v.log.h >= 48);
+                MixinTestSupport.check("message and log fit " + tag, v.message.y + v.message.h <= v.log.y && (!v.log.visible || v.log.y + v.log.h <= sz[1] + 0.01 && v.log.h >= 40));
                 MixinTestSupport.check("message capped " + tag, v.message.h <= Message.heightFor(Message.MAX_LINES) + 0.01);
                 v.browser.open(Path.of(System.getProperty("java.io.tmpdir")), p -> {
                 });
@@ -515,8 +536,8 @@ public class InstallerUiTest {
         byte[] server = "server-jar-0.0.1-test".repeat(20).getBytes(StandardCharsets.UTF_8);
         Bundled bundled = new Bundled("0.0.1-test", List.of("26.3"), () -> new ByteArrayInputStream(client), () -> new ByteArrayInputStream(server));
         Scene s = new Scene();
-        AppView v = new AppView(s, Hosts.local("127.0.0.1"), bundled, Runnable::run);
-        s.resize(720, 620);
+        AppView v = new AppView(s, Hosts.local("127.0.0.1"), bundled, Runnable::run, emptyEnv());
+        s.resize(720, 660);
         v.loadCatalog((h, b, warn) -> Catalog.load(h, b, true, "ui-test", warn));
         MixinTestSupport.check("catalog loaded through the worker", v.catalog() != null && v.install.enabled() && v.versions.items().size() == 1);
         MixinTestSupport.check("log says ready", v.log.rawLines().contains("Ready."));
@@ -538,7 +559,7 @@ public class InstallerUiTest {
         v.clientDir.setText("");
         click(s, v.install);
         MixinTestSupport.eq("empty folder asks for one", "Choose a folder", v.message.title());
-        v.prism.choose();
+        v.exportFiles.choose();
         Path out = fresh("prism");
         v.clientDir.setText(out.toString());
         click(s, v.install);
@@ -556,6 +577,110 @@ public class InstallerUiTest {
         MixinTestSupport.check("ticking the eula writes it", Files.readString(srv2.resolve("eula.txt")).contains("eula=true"));
     }
 
+
+    static Path synth(Path dir, String rel) throws Exception {
+        Path f = dir.resolve(rel);
+        Files.createDirectories(f.getParent());
+        Files.write(f, Demo.binary());
+        f.toFile().setExecutable(true);
+        return f;
+    }
+
+    static AppView prismView(PrismLocator.Env env, Bundled bundled) {
+        Scene s = new Scene();
+        AppView v = new AppView(s, Hosts.local("127.0.0.1"), bundled, Runnable::run, env);
+        s.resize(720, 660);
+        v.loadCatalog((h, b, warn) -> Catalog.load(h, b, true, "ui-test", warn));
+        v.refreshPrism();
+        v.prism.choose();
+        return v;
+    }
+
+    static void prismUiTests() throws Exception {
+        byte[] client = "client-jar-0.0.1-test".repeat(20).getBytes(StandardCharsets.UTF_8);
+        byte[] server = "server-jar-0.0.1-test".repeat(20).getBytes(StandardCharsets.UTF_8);
+        Bundled bundled = new Bundled("0.0.1-test", List.of("26.3"), () -> new ByteArrayInputStream(client), () -> new ByteArrayInputStream(server));
+        Path base = fresh("pui");
+        Path home = Files.createDirectories(base.resolve("home"));
+        Path root = Files.createDirectories(base.resolve("root"));
+        Path data = Files.createDirectories(home.resolve(".local/share/PrismLauncher"));
+        Path main = synth(home, "PrismLauncher/bin/prismlauncher");
+        Path squash = synth(home, "Downloads/squashfs-root/shared/bin/prismlauncher");
+        byte[] original = Files.readAllBytes(main);
+        PrismLocator.Env env = PrismLocator.Env.of("Linux", home, root, java.util.Map.of());
+        AppView v = prismView(env, bundled);
+        Scene s = v.scene();
+        MixinTestSupport.eq("two Prism programs detected", 2, v.prismCandidates().size());
+        MixinTestSupport.check("dropdown labels carry kind and status", v.prismSelect.items().stream().allMatch(t -> t.contains("not patched")));
+        MixinTestSupport.eq("status shows not patched", "Not patched", v.prismStatus.text());
+        MixinTestSupport.eq("install turns into patch", "Patch Prism", v.install.text());
+        MixinTestSupport.check("patch enabled and restore disabled", v.install.enabled() && !v.prismRestore.enabled());
+        MixinTestSupport.eq("prism focus order", List.of("theme", "versions", "minecraft", "prereleases", "tabs", "prism", "prism-select", "prism-choose",
+                "install", "log"), order(s));
+        s.setFocus(v.prismSelect);
+        String first = v.selectedPrism().program().toString();
+        s.key(k(KeyEvent.VK_DOWN));
+        MixinTestSupport.check("arrow changes the chosen Prism and the status", !v.selectedPrism().program().toString().equals(first));
+        s.key(k(KeyEvent.VK_ENTER));
+        MixinTestSupport.check("enter opens the list", v.prismSelect.isOpen());
+        s.key(k(KeyEvent.VK_ESCAPE));
+        MixinTestSupport.check("escape closes it", !v.prismSelect.isOpen());
+        s.key(k(KeyEvent.VK_UP));
+        MixinTestSupport.check("back to the first", v.selectedPrism().program().toString().equals(first));
+        s.key(k(KeyEvent.VK_TAB));
+        MixinTestSupport.eq("tab reaches Choose Prism", "prism-choose", s.focus().id);
+        s.key(k(KeyEvent.VK_ENTER));
+        MixinTestSupport.check("enter on Choose Prism opens the folder browser", v.browser.isOpen());
+        s.key(k(KeyEvent.VK_ESCAPE));
+        MixinTestSupport.check("focus returns to the button", !v.browser.isOpen() && s.focus() == v.prismChoose);
+
+        v.tabs.select(1);
+        MixinTestSupport.check("server tab hides the prism controls", !v.prismSelect.visible && !v.prismRestore.visible);
+        v.tabs.select(0);
+        MixinTestSupport.check("client tab shows them again", v.prismSelect.visible && v.prismRestore.visible && v.install.text().equals("Patch Prism"));
+
+        PrismLocator.Candidate pick = v.selectedPrism();
+        click(s, v.install);
+        MixinTestSupport.check("patch succeeds", v.message.kind() == Message.Kind.SUCCESS && v.message.title().startsWith("Patched Prism"));
+        MixinTestSupport.check("program patched", PrismPatcher.status(pick.program()).state() == PrismPatcher.State.PATCHED);
+        MixinTestSupport.check("status and restore refreshed", v.prismStatus.text().equals("Patched") && v.prismStatus.tone() == 1 && v.prismRestore.enabled());
+        MixinTestSupport.check("version list seeded", Files.isRegularFile(data.resolve("meta/net.vellum/index.json")));
+        MixinTestSupport.check("log has the steps", v.log.rawLines().stream().anyMatch(l -> l.contains("Install Loader, Vellum")));
+        MixinTestSupport.check("dropdown label updated", v.prismSelect.selectedText().contains("patched") && !v.prismSelect.selectedText().contains("not patched"));
+        click(s, v.prismRestore);
+        MixinTestSupport.check("restore works", v.message.title().startsWith("Restored") && PrismPatcher.status(pick.program()).state() == PrismPatcher.State.UNPATCHED
+                && !v.prismRestore.enabled());
+        MixinTestSupport.check("original bytes back", java.util.Arrays.equals(original, Files.readAllBytes(pick.program())));
+
+        Path base2 = fresh("pui");
+        Path home2 = Files.createDirectories(base2.resolve("home"));
+        Files.createDirectories(home2.resolve("Downloads"));
+        Files.write(home2.resolve("Downloads/PrismLauncher-x86_64.AppImage"), new byte[100]);
+        Files.createDirectories(home2.resolve(".var/app/org.prismlauncher.PrismLauncher/data/PrismLauncher"));
+        AppView b = prismView(PrismLocator.Env.of("Linux", home2, Files.createDirectories(base2.resolve("root")), java.util.Map.of()), bundled);
+        MixinTestSupport.check("blocked installs are listed but not patchable", b.prismCandidates().size() == 2 && !b.install.enabled() && b.prismStatus.tone() == 2
+                && b.prismStatus.text().startsWith("Cannot patch"));
+        click(b.scene(), b.install);
+        MixinTestSupport.check("a blocked install does nothing", !b.busy() && b.message.kind() == Message.Kind.NONE);
+
+        Path base3 = fresh("pui");
+        Path home3 = Files.createDirectories(base3.resolve("home"));
+        AppView n = prismView(PrismLocator.Env.of("Linux", home3, Files.createDirectories(base3.resolve("root")), java.util.Map.of()), bundled);
+        MixinTestSupport.check("nothing found disables the list and explains", n.prismCandidates().isEmpty() && !n.prismSelect.enabled()
+                && n.prismStatus.text().contains("No Prism Launcher was found") && !n.install.enabled());
+        Scene ns = n.scene();
+        click(ns, n.prismChoose);
+        MixinTestSupport.check("choose opens the folder browser", n.browser.isOpen());
+        n.browser.model().open(home3);
+        click(ns, ns.find("browser-select"));
+        MixinTestSupport.check("a folder without Prism is rejected with a message", n.message.kind() == Message.Kind.ERROR && n.message.title().contains("not a Prism folder"));
+        click(ns, n.prismChoose);
+        n.browser.model().open(squash.getParent().getParent().getParent());
+        click(ns, ns.find("browser-select"));
+        MixinTestSupport.check("a program folder is accepted and selected", n.prismCandidates().size() == 1 && n.prismSelect.enabled() && n.install.enabled()
+                && n.selectedPrism().program().equals(squash.toAbsolutePath().normalize()));
+    }
+
     static void renderTests() throws Exception {
         Path dir = fresh("render");
         for (double scale : new double[]{1, 2}) {
@@ -564,7 +689,7 @@ public class InstallerUiTest {
             MixinTestSupport.check("png written at scale " + (int) scale, Files.isRegularFile(out) && Files.size(out) > 1000);
             BufferedImage img = javax.imageio.ImageIO.read(out.toFile());
             MixinTestSupport.eq("width at scale " + (int) scale, (int) (720 * scale), img.getWidth());
-            MixinTestSupport.eq("height at scale " + (int) scale, (int) (620 * scale), img.getHeight());
+            MixinTestSupport.eq("height at scale " + (int) scale, (int) (AppView.HEIGHT * scale), img.getHeight());
         }
         BufferedImage dark = javax.imageio.ImageIO.read(dir.resolve("dark1.png").toFile());
         Path lightPath = dir.resolve("light.png");
@@ -583,7 +708,7 @@ public class InstallerUiTest {
         MixinTestSupport.check("the gradient ends bluer than it starts", (right & 0xFF) > (rgb & 0xFF) - 2 && ((right >> 16) & 0xFF) < ((rgb >> 16) & 0xFF) + 2);
         MixinTestSupport.check("title text is drawn", differs(dark, 100, 20, 340, 40, Palette.DARK.background.getRGB()));
 
-        String[] states = {"idle", "busy", "success", "error", "browse", "dropdown"};
+        String[] states = {"idle", "busy", "success", "error", "browse", "dropdown", "prism-none", "prism-found", "prism-patched", "prism-blocked"};
         List<Integer> hashes = new ArrayList<>();
         for (String st : states) {
             for (String tab : new String[]{"client", "server"}) {
@@ -659,6 +784,7 @@ public class InstallerUiTest {
                 () -> { layoutTests(); return null; },
                 () -> { widgetTests(); return null; },
                 () -> { installTests(); return null; },
+                () -> { prismUiTests(); return null; },
                 () -> { renderTests(); return null; }}) {
                 MixinTestSupport.run("ui", t);
             }

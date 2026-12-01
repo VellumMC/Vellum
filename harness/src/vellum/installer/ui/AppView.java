@@ -12,15 +12,17 @@ import vellum.installer.OfficialInstall;
 import vellum.installer.Palette;
 import vellum.installer.Pick;
 import vellum.installer.PrismExport;
+import vellum.installer.PrismFlow;
+import vellum.installer.PrismLocator;
 import vellum.installer.Progress;
 import vellum.installer.Report;
 import vellum.installer.ServerInstall;
 
 public final class AppView implements Scene.Layout {
     public static final float WIDTH = 720f;
-    public static final float HEIGHT = 620f;
+    public static final float HEIGHT = 660f;
     public static final float MIN_WIDTH = 600f;
-    public static final float MIN_HEIGHT = 600f;
+    public static final float MIN_HEIGHT = 620f;
     public static final float MAX_COLUMN = 760f;
     public static final String AGENT = "vellum-installer";
 
@@ -32,6 +34,8 @@ public final class AppView implements Scene.Layout {
     private final Hosts hosts;
     private final Bundled bundled;
     private final Executor worker;
+    private final PrismLocator.Env env;
+    private List<PrismLocator.Candidate> candidates = new ArrayList<>();
     private Catalog catalog;
     private boolean updating;
     private boolean busy;
@@ -49,6 +53,13 @@ public final class AppView implements Scene.Layout {
     public final Tabs tabs;
     public final Radio official;
     public final Radio prism;
+    public final Radio exportFiles;
+    public final Dropdown prismSelect;
+    public final Button prismChoose;
+    public final Label prismCaption;
+    public final Label prismStatus;
+    public final Button prismRestore;
+    public final Label prismNote;
     public final Label clientCaption;
     public final Field clientDir;
     public final Button browseClient;
@@ -64,11 +75,12 @@ public final class AppView implements Scene.Layout {
     public final Log log;
     public final Browser browser;
 
-    public AppView(Scene scene, Hosts hosts, Bundled bundled, Executor worker) {
+    public AppView(Scene scene, Hosts hosts, Bundled bundled, Executor worker, PrismLocator.Env env) {
         this.scene = scene;
         this.hosts = hosts;
         this.bundled = bundled;
         this.worker = worker;
+        this.env = env;
         logo = scene.add(new Logo(scene, "logo"));
         title = scene.add(new Label(scene, "title", "Vellum Installer", Label.Role.TITLE));
         chip = scene.add(new Label(scene, "chip", " ", Label.Role.CHIP));
@@ -81,8 +93,15 @@ public final class AppView implements Scene.Layout {
         prereleases = scene.add(new Check(scene, "prereleases", "Show prereleases"));
         tabs = scene.add(new Tabs(scene, "tabs", List.of("Client", "Server")));
         Radio.Group group = new Radio.Group();
-        official = scene.add(new Radio(scene, "official", "Official Minecraft launcher", group));
-        prism = scene.add(new Radio(scene, "prism", "Prism Launcher (export files)", group));
+        official = scene.add(new Radio(scene, "official", "Official launcher", group));
+        prism = scene.add(new Radio(scene, "prism", "Prism Launcher (patch)", group));
+        exportFiles = scene.add(new Radio(scene, "export", "Export files", group));
+        prismCaption = scene.add(new Label(scene, "prism-caption", "Prism", Label.Role.CAPTION));
+        prismSelect = scene.add(new Dropdown(scene, "prism-select"));
+        prismChoose = scene.add(new Button(scene, "prism-choose", "Choose Prism...", Button.Style.FLAT));
+        prismStatus = scene.add(new Label(scene, "prism-status", " ", Label.Role.BODY).lines(2));
+        prismRestore = scene.add(new Button(scene, "prism-restore", "Restore original", Button.Style.FLAT));
+        prismNote = scene.add(new Label(scene, "prism-note", "Restart Prism, then Edit Instance, Version, Install Loader, Vellum.", Label.Role.CAPTION).lines(2));
         clientCaption = scene.add(new Label(scene, "client-caption", "Game folder", Label.Role.CAPTION));
         clientDir = scene.add(new Field(scene, "client-dir"));
         browseClient = scene.add(new Button(scene, "browse-client", "Browse", Button.Style.FLAT));
@@ -110,11 +129,20 @@ public final class AppView implements Scene.Layout {
         official.onChosen(() -> {
             clientCaption.setText("Game folder");
             clientDir.setText(DefaultDirs.minecraft().toString());
+            showPage();
         });
         prism.onChosen(() -> {
+            showPage();
+            refreshPrismState();
+        });
+        exportFiles.onChosen(() -> {
             clientCaption.setText("Output folder");
             clientDir.setText(Path.of(System.getProperty("user.home", "."), "vellum-prism").toString());
+            showPage();
         });
+        prismSelect.onChange(i -> refreshPrismState());
+        prismChoose.onClick(this::choosePrism);
+        prismRestore.onClick(this::restorePrism);
         versions.onChange(i -> {
             if (!updating) {
                 fillMinecraft();
@@ -163,14 +191,150 @@ public final class AppView implements Scene.Layout {
 
     private void showPage() {
         boolean client = tabs.selected() == 0;
-        for (Widget w : List.of(official, prism, clientCaption, clientDir, browseClient)) {
+        boolean patch = client && prism.isSelected();
+        boolean folder = client && !patch;
+        for (Widget w : List.of(official, prism, exportFiles)) {
             w.visible = client;
+        }
+        for (Widget w : List.of(clientCaption, clientDir, browseClient)) {
+            w.visible = folder;
+        }
+        for (Widget w : List.of(prismCaption, prismSelect, prismChoose, prismStatus, prismRestore, prismNote)) {
+            w.visible = patch;
         }
         for (Widget w : List.of(serverCaption, serverDir, browseServer, eula, eulaLink, download)) {
             w.visible = !client;
         }
+        install.setText(patch ? "Patch Prism" : "Install");
+        refreshInstallEnabled();
         scene.relayout();
         scene.invalidate();
+    }
+
+    private void refreshInstallEnabled() {
+        boolean patch = tabs.selected() == 0 && prism.isSelected();
+        boolean ok = !busy && catalog != null && !catalog.empty();
+        if (patch) {
+            PrismLocator.Candidate c = selectedPrism();
+            ok &= c != null && c.blocked() == null && c.status().state() != vellum.installer.PrismPatcher.State.UNSUPPORTED;
+        }
+        install.setEnabled(ok);
+    }
+
+    public PrismLocator.Candidate selectedPrism() {
+        int i = prismSelect.selected();
+        return prismSelect.enabled() && i >= 0 && i < candidates.size() ? candidates.get(i) : null;
+    }
+
+    public List<PrismLocator.Candidate> prismCandidates() {
+        return candidates;
+    }
+
+    public void refreshPrism() {
+        worker.execute(() -> {
+            List<PrismLocator.Candidate> found = PrismLocator.detect(env);
+            scene.post(() -> setPrism(found, null));
+        });
+    }
+
+    public void setPrism(List<PrismLocator.Candidate> found, java.nio.file.Path keep) {
+        PrismLocator.Candidate old = keep == null ? selectedPrism() : null;
+        Path want = keep != null ? keep : old == null ? null : old.program();
+        candidates = new ArrayList<>(found);
+        int sel = 0;
+        for (int i = 0; i < candidates.size(); i++) {
+            if (want != null && candidates.get(i).program().equals(want)) {
+                sel = i;
+            }
+        }
+        if (want == null) {
+            for (int i = 0; i < candidates.size(); i++) {
+                if (candidates.get(i).canPatch() || candidates.get(i).patched()) {
+                    sel = i;
+                    break;
+                }
+            }
+        }
+        List<String> labels = new ArrayList<>();
+        for (PrismLocator.Candidate c : candidates) {
+            labels.add(c.toString());
+        }
+        if (labels.isEmpty()) {
+            labels.add("No Prism Launcher found");
+        }
+        prismSelect.setItems(labels, sel);
+        prismSelect.setEnabled(!candidates.isEmpty());
+        refreshPrismState();
+    }
+
+    private void refreshPrismState() {
+        PrismLocator.Candidate c = selectedPrism();
+        if (c == null) {
+            prismStatus.setText("No Prism Launcher was found. Choose the folder that holds its program (prismlauncher).");
+            prismStatus.tone(3);
+            prismRestore.setEnabled(false);
+        } else {
+            prismStatus.setText(c.statusLine());
+            prismStatus.tone(c.blocked() != null || c.status().state() == vellum.installer.PrismPatcher.State.UNSUPPORTED ? 2
+                    : c.patched() ? 1 : 0);
+            prismRestore.setEnabled(c.blocked() == null && java.nio.file.Files.isRegularFile(vellum.installer.PrismPatcher.recordOf(c.program())));
+        }
+        refreshInstallEnabled();
+    }
+
+    private void choosePrism() {
+        browser.rememberFocus(prismChoose);
+        Path start = FolderModel.nearestFolder(selectedPrism() == null ? "" : selectedPrism().program().getParent().toString());
+        browser.open(start, p -> {
+            try {
+                PrismLocator.Candidate c = PrismLocator.choose(env, p);
+                List<PrismLocator.Candidate> list = new ArrayList<>(candidates);
+                list.removeIf(x -> x.program().equals(c.program()));
+                list.add(0, c);
+                setPrism(list, c.program());
+                log.add("Chosen Prism: " + c.program());
+            } catch (java.io.IOException | RuntimeException e) {
+                message.show(Message.Kind.ERROR, "That is not a Prism folder", String.valueOf(e.getMessage()));
+            }
+        });
+    }
+
+    private void restorePrism() {
+        PrismLocator.Candidate c = selectedPrism();
+        if (c == null || busy) {
+            return;
+        }
+        message.hide();
+        busy = true;
+        refreshInstallEnabled();
+        bar.reset();
+        log.add("Restoring " + c.program() + "...");
+        worker.execute(() -> {
+            try {
+                Report r = PrismFlow.restore(c);
+                scene.post(() -> {
+                    busy = false;
+                    log.add(r.text());
+                    message.show(Message.Kind.SUCCESS, "Restored the original Prism", r.text());
+                    refreshAfterPrism(c);
+                });
+            } catch (java.io.IOException | RuntimeException e) {
+                scene.post(() -> {
+                    busy = false;
+                    log.add("Error: " + e.getMessage());
+                    message.show(Message.Kind.ERROR, "Restore failed", String.valueOf(e.getMessage()));
+                    refreshInstallEnabled();
+                });
+            }
+        });
+    }
+
+    private void refreshAfterPrism(PrismLocator.Candidate c) {
+        List<PrismLocator.Candidate> list = new ArrayList<>();
+        for (PrismLocator.Candidate x : candidates) {
+            list.add(x.program().equals(c.program()) ? PrismLocator.rebuild(env, x) : x);
+        }
+        setPrism(list, c.program());
     }
 
     public Catalog catalog() {
@@ -180,7 +344,7 @@ public final class AppView implements Scene.Layout {
     public void setCatalog(Catalog c) {
         catalog = c;
         fillVersions();
-        install.setEnabled(!busy && c != null && !c.empty());
+        refreshInstallEnabled();
     }
 
     public void loadCatalog(Loader loader) {
@@ -266,7 +430,12 @@ public final class AppView implements Scene.Layout {
             return;
         }
         boolean server = tabs.selected() == 1;
-        boolean toPrism = !server && prism.isSelected();
+        boolean toPatch = !server && prism.isSelected();
+        boolean toPrism = !server && exportFiles.isSelected();
+        if (toPatch) {
+            startPatch(pick, mc);
+            return;
+        }
         String dirText = (server ? serverDir : clientDir).text().strip();
         message.hide();
         if (dirText.isEmpty()) {
@@ -302,18 +471,49 @@ public final class AppView implements Scene.Layout {
         });
     }
 
+    private void startPatch(Pick pick, String mc) {
+        PrismLocator.Candidate c = selectedPrism();
+        message.hide();
+        if (c == null) {
+            message.show(Message.Kind.ERROR, "No Prism chosen", "Choose a Prism program first.");
+            return;
+        }
+        busy = true;
+        install.setEnabled(false);
+        bar.reset();
+        bar.setBusy(true);
+        bar.set(0.02f, "Starting");
+        log.add("Patching " + c.program() + " for Vellum " + pick.version() + "...");
+        worker.execute(() -> {
+            try {
+                Progress progress = (m, f) -> scene.post(() -> bar.set((float) f, m));
+                Report r = PrismFlow.patch(hosts, AGENT, c, pick, progress);
+                scene.post(() -> {
+                    finished(pick, mc, r, null, "Patched Prism for Vellum " + pick.version());
+                    refreshAfterPrism(c);
+                });
+            } catch (java.io.IOException | RuntimeException e) {
+                scene.post(() -> finished(pick, mc, null, e, "Patching Prism failed"));
+            }
+        });
+    }
+
     private void finished(Pick pick, String mc, Report r, Exception e) {
+        finished(pick, mc, r, e, e == null ? "Installed Vellum " + pick.version() + " for Minecraft " + mc : "The install failed");
+    }
+
+    private void finished(Pick pick, String mc, Report r, Exception e, String heading) {
         busy = false;
         bar.setBusy(false);
-        install.setEnabled(catalog != null && !catalog.empty());
+        refreshInstallEnabled();
         if (e == null) {
             bar.set(1f, "Done");
             log.add(r.text());
-            message.show(Message.Kind.SUCCESS, "Installed Vellum " + pick.version() + " for Minecraft " + mc, r.text());
+            message.show(Message.Kind.SUCCESS, heading, r.text());
         } else {
             bar.set(bar.value(), "Failed");
             log.add("Error: " + e.getMessage());
-            message.show(Message.Kind.ERROR, "The install failed", String.valueOf(e.getMessage()));
+            message.show(Message.Kind.ERROR, heading, String.valueOf(e.getMessage()));
         }
     }
 
@@ -331,7 +531,7 @@ public final class AppView implements Scene.Layout {
         float pad = 22f;
         float xi = x0 + pad;
         float iw = cw - pad * 2;
-        float ch = tabs.selected() == 0 ? 236f : 268f;
+        float ch = tabs.selected() == 1 ? 268f : prism.isSelected() ? 320f : 236f;
         card.bounds(x0, cy, cw, ch);
         float vw = iw * 0.46f;
         float mw = iw * 0.17f;
@@ -345,8 +545,18 @@ public final class AppView implements Scene.Layout {
         float py = cy + 140;
         float capw = 100f;
         float bw = 92f;
-        official.bounds(xi, py, official.preferredWidth(), 28);
-        prism.bounds(xi + official.preferredWidth() + 28, py, prism.preferredWidth(), 28);
+        float rx = xi;
+        for (Radio r : List.of(official, prism, exportFiles)) {
+            r.bounds(rx, py, r.preferredWidth(), 28);
+            rx += r.preferredWidth() + 26;
+        }
+        float chooseW = 140f;
+        prismCaption.bounds(xi, py + 38, capw, 38);
+        prismSelect.bounds(xi + capw + 4, py + 38, iw - capw - 4 - chooseW - 12, 38);
+        prismChoose.bounds(xi + iw - chooseW, py + 38, chooseW, 38);
+        prismStatus.bounds(xi, py + 86, iw, 34);
+        prismRestore.bounds(xi, py + 128, 150, 36);
+        prismNote.bounds(xi + 164, py + 128, iw - 164, 36);
         clientCaption.bounds(xi, py + 38, capw, 38);
         clientDir.bounds(xi + capw + 4, py + 38, iw - capw - 4 - bw - 12, 38);
         browseClient.bounds(xi + iw - bw, py + 38, bw, 38);
@@ -364,11 +574,14 @@ public final class AppView implements Scene.Layout {
         float ry = ay + 44 + 14;
         float avail = Math.max(60f, H - 20f - ry);
         if (message.visible) {
-            float mh = Math.min(message.preferredHeight(cw), Math.max(60f, avail - 58f));
+            float mh = Math.min(message.preferredHeight(cw), Math.max(56f, avail - 50f));
             message.bounds(x0, ry, cw, mh);
-            log.bounds(x0, ry + mh + 10, cw, Math.max(48f, avail - mh - 10));
+            float lh = avail - mh - 10;
+            log.visible = lh >= 40f;
+            log.bounds(x0, ry + mh + 10, cw, Math.max(0f, lh));
         } else {
             message.bounds(x0, ry, cw, 0);
+            log.visible = true;
             log.bounds(x0, ry, cw, avail);
         }
         float bwid = Math.min(580f, W - 48f);

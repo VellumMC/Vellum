@@ -19,6 +19,23 @@ public final class Demo {
                 + art("client", v) + ",\"server\":" + art("server", v) + ",\"prism\":null}";
     }
 
+    public static byte[] binary() {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        java.util.Random r = new java.util.Random(7);
+        for (String lit : new String[]{"com.mumfrey.liteloader", "LiteLoader", "liteloader"}) {
+            for (int i = 0; i < 300; i++) {
+                o.write(1 + r.nextInt(255));
+            }
+            o.write(0);
+            o.writeBytes(lit.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
+            o.write(0);
+        }
+        for (int i = 0; i < 300; i++) {
+            o.write(1 + r.nextInt(255));
+        }
+        return o.toByteArray();
+    }
+
     public static Catalog catalog(Bundled bundled) {
         Meta meta = Meta.parse("{\"formatVersion\":1,\"latest\":{\"release\":\"0.2.0\",\"prerelease\":\"0.3.0-rc1\"},\"versions\":["
                 + entry("0.3.0-rc1", "prerelease", "2026-04-01T00:00:00+00:00", "\"26.3\"") + ","

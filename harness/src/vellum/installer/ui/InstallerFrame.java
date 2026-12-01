@@ -32,7 +32,7 @@ public final class InstallerFrame {
         });
         Hosts hosts = Hosts.fromEnvironment();
         Bundled bundled = Bundled.fromResources();
-        AppView view = new AppView(scene, hosts, bundled, worker);
+        AppView view = new AppView(scene, hosts, bundled, worker, vellum.installer.PrismLocator.Env.system());
         scene.resize(AppView.WIDTH, AppView.HEIGHT);
         view.refreshThemeLabel();
         ViewCanvas canvas = new ViewCanvas(scene);
@@ -57,6 +57,7 @@ public final class InstallerFrame {
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
         canvas.requestFocusInWindow();
+        view.refreshPrism();
         view.loadCatalog((h, b, warn) -> Catalog.load(h, b, false, AppView.AGENT, warn));
     }
 }

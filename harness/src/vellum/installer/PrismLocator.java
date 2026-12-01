@@ -86,7 +86,7 @@ public final class PrismLocator {
 
         @Override
         public String toString() {
-            return label + " (" + kind.label + ", " + shortStatus() + ")";
+            return kind.label + ", " + shortStatus() + ": " + (kind == Kind.FLATPAK ? "Flatpak install" : program.toString());
         }
     }
 
@@ -261,6 +261,10 @@ public final class PrismLocator {
         Path data = kind == Kind.FLATPAK ? null : dataDirFor(env, p);
         String label = kind == Kind.FLATPAK ? "Prism Launcher (Flatpak)" : "Prism Launcher " + p;
         return new Candidate(kind, label, p, data, blocked, st);
+    }
+
+    public static Candidate rebuild(Env env, Candidate c) {
+        return build(env, c.kind(), c.program());
     }
 
     public static List<Candidate> detect(Env env) {
