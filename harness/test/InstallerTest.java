@@ -1570,6 +1570,15 @@ public class InstallerTest {
 
         String quoted = AppImageFlow.launcherScript(Path.of("/a b/it's/AppRun"), Path.of("/d'ata"));
         MixinTestSupport.check("script quoting", quoted.contains("exec '/a b/it'\\''s/AppRun' -d '/d'\\''ata' \"$@\""));
+        Path run = fresh("cache clear");
+        Path cachedIndex = Files.createDirectories(run.resolve("my data/meta/vellummc.github.io/m")).resolve("index.json");
+        Path other = Files.createDirectories(run.resolve("my data/meta/net.minecraft")).resolve("index.json");
+        Files.writeString(cachedIndex, "x");
+        Files.writeString(other, "x");
+        Path startSh = run.resolve("start.sh");
+        Files.writeString(startSh, AppImageFlow.launcherScript(Path.of("/bin/true"), run.resolve("my data")));
+        MixinTestSupport.eq("the script runs", 0, new ProcessBuilder("sh", startSh.toString()).start().waitFor());
+        MixinTestSupport.check("the script clears only the Vellum metadata cache", !Files.exists(cachedIndex.getParent().getParent()) && Files.exists(other));
         MixinTestSupport.check("script without a data dir", AppImageFlow.launcherScript(Path.of("/x/AppRun"), null).equals("#!/bin/sh\nexec '/x/AppRun' \"$@\"\n"));
 
         Fx bad = appFixture("apb", fakeExtract(1, false), PrismProcs.none());

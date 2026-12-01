@@ -125,6 +125,9 @@ public final class AppImageFlow {
         if (dataDir == null) {
             sb.append("exec ").append(sh(appRun.toString())).append(" \"$@\"\n");
         } else {
+            // Prism never reads a cached copy under this uid, and a "not modified" reply then leaves it with nothing to load.
+            String host = PrismPatchSet.SITE_UID.substring(2, PrismPatchSet.SITE_UID.indexOf('/', 2));
+            sb.append("rm -rf -- ").append(sh(dataDir.resolve("meta").resolve(host).toString())).append('\n');
             sb.append("case \" $* \" in\n  *\" -d \"*|*\" --dir \"*|*\" --dir=\"*) exec ").append(sh(appRun.toString())).append(" \"$@\" ;;\nesac\n");
             sb.append("exec ").append(sh(appRun.toString())).append(" -d ").append(sh(dataDir.toString())).append(" \"$@\"\n");
         }
