@@ -300,7 +300,8 @@ final class MixinWeaver {
                 continue;
             }
             if (s.matchAll()) {
-                if (!returnKindFits(h, m)) {
+                // A wildcard means the methods written in the source, not the compiler's bridge with erased argument types.
+                if (!returnKindFits(h, m) || m.flags().has(java.lang.reflect.AccessFlag.BRIDGE)) {
                     continue;
                 }
                 if (m.flags().has(java.lang.reflect.AccessFlag.STATIC) == h.isStatic()) {

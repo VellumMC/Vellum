@@ -80,7 +80,7 @@ final class ModifyArgKind implements InjectionKind {
         if (index >= 0) {
             return index;
         }
-        ClassDesc argType = h.method().methodTypeSymbol().parameterType(0);
+        ClassDesc argType = h.method().methodTypeSymbol().returnType();
         for (int p = 0; p < params.size(); p++) {
             if (params.get(p).equals(argType)) {
                 if (index >= 0) {
@@ -115,9 +115,20 @@ final class ModifyArgKind implements InjectionKind {
             cb.aload(0);
         }
         TypeKind argKind = TypeKind.from(operands.get(offset));
-        cb.loadLocal(argKind, slots[offset]);
-        int extra = Sugar.leading(h.method()) - 1;
-        if (extra == callParams && callParams > 0 && sameShape(h, operands, receiver)) {
+        int leading = Sugar.leading(h.method());
+        int extra = leading - 1;
+        // The handler may ask for every argument of the call instead of only the one it replaces.
+        boolean all = callParams > 1 && leading >= callParams
+                && h.method().methodTypeSymbol().parameterList().subList(0, callParams).equals(operands.subList(receiver, operands.size()));
+        if (!all) {
+            cb.loadLocal(argKind, slots[offset]);
+        }
+        if (all) {
+            for (int p = receiver; p < operands.size(); p++) {
+                cb.loadLocal(TypeKind.from(operands.get(p)), slots[p]);
+            }
+            InsnOps.loadTargetArgs(cb, target, InsnOps.targetArgCount(h, target, callParams));
+        } else if (extra == callParams && callParams > 0 && sameShape(h, operands, receiver)) {
             for (int p = receiver; p < operands.size(); p++) {
                 cb.loadLocal(TypeKind.from(operands.get(p)), slots[p]);
             }

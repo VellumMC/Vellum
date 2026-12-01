@@ -8,7 +8,12 @@ public class StackedInjectorTest {
             import java.util.List;
             import java.util.function.Predicate;
 
-            public class Target {
+            public class Target implements java.util.function.Consumer<String> {
+                public static String seen = "";
+
+                public void accept(String value) {
+                }
+
                 static List<String> make() {
                     return new ArrayList<>(List.of("vanilla"));
                 }
@@ -21,6 +26,14 @@ public class StackedInjectorTest {
 
                 public boolean isText(Object o) {
                     return o instanceof String;
+                }
+
+                String join(String word, int volume, double pitch) {
+                    return word + ":" + volume + ":" + pitch;
+                }
+
+                public String say(int times) {
+                    return join("hey", 3, 2.0);
                 }
 
                 boolean small(int x) {
@@ -58,9 +71,11 @@ public class StackedInjectorTest {
             import org.spongepowered.asm.mixin.injection.At;
             import org.spongepowered.asm.mixin.injection.Constant;
             import org.spongepowered.asm.mixin.injection.Inject;
+            import org.spongepowered.asm.mixin.injection.ModifyArg;
             import org.spongepowered.asm.mixin.injection.ModifyConstant;
             import org.spongepowered.asm.mixin.injection.ModifyVariable;
             import org.spongepowered.asm.mixin.injection.Redirect;
+            import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
             import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
             import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
             import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -94,6 +109,37 @@ public class StackedInjectorTest {
                     }
                     """));
             MixinTestSupport.eq("both apply", "[swapped, marked, end]", w.call(w.newInstance(), "build"));
+            return null;
+        });
+        MixinTestSupport.run("argument handler that takes the whole call", () -> {
+            var w = weave(Map.of("demo.A", """
+                    @ModifyArg(method = "say", index = 1,
+                            at = @At(value = "INVOKE", target = "Ldemo/Target;join(Ljava/lang/String;ID)Ljava/lang/String;"))
+                    private int louder(String word, int volume, double pitch) {
+                        return word.length() + volume + (int) pitch;
+                    }
+
+                    @ModifyArg(method = "say",
+                            at = @At(value = "INVOKE", target = "Ldemo/Target;join(Ljava/lang/String;ID)Ljava/lang/String;"))
+                    private double higher(String word, int volume, double pitch, int times) {
+                        return pitch * times;
+                    }
+                    """));
+            MixinTestSupport.eq("each sees every argument", "hey:8:6.0", w.call(w.newInstance(), "say", 3));
+            return null;
+        });
+        MixinTestSupport.run("a wildcard leaves bridge methods alone", () -> {
+            var w = weave(Map.of("demo.A", """
+                    @Inject(method = "accept*", at = @At("RETURN"))
+                    private void seen(String value, CallbackInfo ci) {
+                        Target.seen += value;
+                    }
+                    """));
+            Object t = w.newInstance();
+            @SuppressWarnings("unchecked")
+            java.util.function.Consumer<Object> sink = (java.util.function.Consumer<Object>) t;
+            sink.accept("a");
+            MixinTestSupport.eq("the handler runs once", "a", w.get(null, "seen"));
             return null;
         });
         MixinTestSupport.run("instanceof through ModifyConstant", () -> {
