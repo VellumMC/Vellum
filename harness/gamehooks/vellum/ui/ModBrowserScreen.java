@@ -41,6 +41,8 @@ public final class ModBrowserScreen extends Screen {
     volatile String status = "";
     volatile boolean busy;
     volatile String working = "";
+    volatile Set<String> known = Set.of();
+    boolean checked;
     volatile long total;
     int sort;
     int category;
@@ -103,6 +105,10 @@ public final class ModBrowserScreen extends Screen {
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 + 2, height - 25, 60, 20).build());
         more.active = false;
         setInitialFocus(query);
+        if (!checked) {
+            checked = true;
+            identifyInstalled();
+        }
         if (!started) {
             started = true;
             load(false);
@@ -111,8 +117,51 @@ public final class ModBrowserScreen extends Screen {
         }
     }
 
+    static String plain(String s) {
+        return s == null ? "" : s.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    /** Asks Modrinth which projects the jars in the target folder are, so installed mods are not offered again. */
+    void identifyInstalled() {
+        Background.run("vellum-installed", () -> {
+            try {
+                List<String> hashes = new ArrayList<>();
+                if (java.nio.file.Files.isDirectory(dest)) {
+                    try (var s = java.nio.file.Files.list(dest)) {
+                        for (Path p : s.filter(p -> p.toString().endsWith(".jar")).toList()) {
+                            var md = java.security.MessageDigest.getInstance("SHA-1");
+                            try (var in = java.nio.file.Files.newInputStream(p)) {
+                                byte[] buf = new byte[1 << 16];
+                                for (int n; (n = in.read(buf)) > 0; ) {
+                                    md.update(buf, 0, n);
+                                }
+                            }
+                            hashes.add(java.util.HexFormat.of().formatHex(md.digest()));
+                        }
+                    }
+                }
+                known = api.projectsOf(hashes);
+            } catch (Exception e) {
+                known = Set.of();
+            }
+        });
+    }
+
+    boolean forGame() {
+        return tabbed || dest.toAbsolutePath().normalize().equals(PackEditScreen.modsFolder().toAbsolutePath().normalize());
+    }
+
     boolean installed(Modrinth.Hit h) {
-        return added.contains(h.projectId()) || FabricLoader.getInstance().isModLoaded(h.slug());
+        if (added.contains(h.projectId()) || known.contains(h.projectId())) {
+            return true;
+        }
+        if (!forGame()) {
+            return false;
+        }
+        FabricLoader loader = FabricLoader.getInstance();
+        String title = plain(h.title());
+        return loader.isModLoaded(h.slug()) || loader.isModLoaded(h.slug().replace('-', '_'))
+                || loader.getAllMods().stream().anyMatch(m -> plain(m.getMetadata().getName()).equals(title) || plain(m.getMetadata().getId()).equals(plain(h.slug())));
     }
 
     String label(Modrinth.Hit h) {

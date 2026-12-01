@@ -68,6 +68,7 @@ public class PackBuilderTest {
                                     + "{\"project_id\":\"optproj\",\"dependency_type\":\"optional\"}]").getBytes(StandardCharsets.UTF_8),
                     "/v2/project/depproj/version", ("[" + version("v2", "depproj", "dep-1.jar", dep, base, "[]") + "]").getBytes(StandardCharsets.UTF_8),
                     "/v2/version/v2", version("v2", "depproj", "dep-1.jar", dep, base, "[]").getBytes(StandardCharsets.UTF_8),
+                    "/v2/version_files", "{\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\":{\"project_id\":\"mainproj\"},\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\":{\"project_id\":\"depproj\"}}".getBytes(StandardCharsets.UTF_8),
                     "/v2/project/depproj", "{\"slug\":\"dep-lib\",\"title\":\"Dep Lib\"}".getBytes(StandardCharsets.UTF_8),
                     "/v2/project/haveproj", "{\"slug\":\"have-lib\",\"title\":\"Have Lib\"}".getBytes(StandardCharsets.UTF_8),
                     "/cdn/main-1.jar", main, "/cdn/dep-1.jar", dep, "/cdn/have-1.jar", have);
@@ -92,6 +93,8 @@ public class PackBuilderTest {
                 MixinTestSupport.eq("the content arrived", "dep", Files.readString(dest.resolve("dep-1.jar")));
                 MixinTestSupport.check("the mod already there was not fetched", !Files.exists(dest.resolve("have-1.jar")));
                 MixinTestSupport.check("nothing skipped", done.skipped().isEmpty());
+                MixinTestSupport.eq("installed projects are found by hash", java.util.Set.of("mainproj", "depproj"),
+                        api.projectsOf(List.of("a".repeat(40), "b".repeat(40))));
             } finally {
                 server.stop(0);
             }

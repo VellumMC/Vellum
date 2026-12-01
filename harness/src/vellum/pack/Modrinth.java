@@ -138,6 +138,49 @@ public final class Modrinth {
         return List.copyOf(out);
     }
 
+    /** The ids of the projects whose files have these sha1 hashes, found with one request. */
+    public Set<String> projectsOf(java.util.Collection<String> sha1) throws IOException {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        if (sha1.isEmpty()) {
+            return out;
+        }
+        for (String h : sha1) {
+            if (!h.matches("[0-9a-f]{40}")) {
+                throw new IllegalArgumentException("not a sha1: " + h);
+            }
+        }
+        String body = "{\"algorithm\":\"sha1\",\"hashes\":[\"" + String.join("\",\"", sha1) + "\"]}";
+        var c = (java.net.HttpURLConnection) URI.create(base + "/version_files").toURL().openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(Http.CONNECT_MILLIS);
+        c.setReadTimeout(Http.READ_MILLIS);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("User-Agent", userAgent);
+        c.setRequestProperty("Content-Type", "application/json");
+        try (var os = c.getOutputStream()) {
+            os.write(body.getBytes(StandardCharsets.UTF_8));
+        }
+        if (c.getResponseCode() != 200) {
+            int code = c.getResponseCode();
+            c.disconnect();
+            throw new IOException("modrinth answered " + code + " for the installed mods");
+        }
+        try (InputStream in = c.getInputStream()) {
+            Object root = JSONParser.parse(new String(Http.readLimited(in, MAX_RESPONSE, () -> false), StandardCharsets.UTF_8));
+            if (root instanceof Map<?, ?> m) {
+                for (Object v : m.values()) {
+                    if (v instanceof Map<?, ?> version && version.get("project_id") instanceof String pid) {
+                        out.add(pid);
+                    }
+                }
+            }
+        } finally {
+            c.disconnect();
+        }
+        return out;
+    }
+
     /** The project ids a version needs, from its required dependencies. */
     public List<String> requiredProjects(String versionId) throws IOException {
         List<String> out = new ArrayList<>();
