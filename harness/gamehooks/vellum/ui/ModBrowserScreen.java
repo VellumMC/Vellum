@@ -246,6 +246,28 @@ public final class ModBrowserScreen extends Screen {
         net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, java.net.URI.create("https://modrinth.com/mod/" + slug));
     }
 
+    /** Asks whether to reload the mods now, unless the player turned that question off in the settings. */
+    void offerReload() {
+        boolean active = forGame() || (dest.getParent() != null && vellum.auto.Packs.isActiveId(dest.getParent().getFileName().toString()));
+        if (!Boolean.getBoolean("vellum.session") || !active || !vellum.auto.AutoConfig.flag(vellum.autoinstall.ClientBridge.FILE, "ui.ask-reload", true)) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        mc.setScreenAndShow(new net.minecraft.client.gui.screens.ConfirmScreen(yes -> {
+            mc.setScreenAndShow(this);
+            if (yes) {
+                String problem = vellum.auto.ReloadRequest.check(null);
+                if (problem == null) {
+                    vellum.auto.ReloadRequest.request(vellum.auto.ReloadRequest.menu());
+                } else {
+                    mc.setScreenAndShow(new ProblemScreen(this, problem));
+                }
+            }
+        }, Component.literal("Reload your mods?"), Component.literal("The new mod is only used after the game reloads its mods. "
+                + "Your world or server is rejoined afterwards. You can turn this question off in the Vellum settings."),
+                Component.literal("Reload now"), Component.literal("Not now")));
+    }
+
     void install(Modrinth.Hit hit) {
         if (busy || installed(hit)) {
             return;
@@ -258,6 +280,7 @@ public final class ModBrowserScreen extends Screen {
                 ModInstall.Done done = ModInstall.install(api, hit.projectId(), minecraft(), dest,
                         id -> FabricLoader.getInstance().isModLoaded(id), (m, f) -> status = m, cancel);
                 added.add(hit.projectId());
+                Minecraft.getInstance().execute(this::offerReload);
                 status = "Installed " + String.join(", ", done.files()) + " in " + where + ". "
                         + (done.skipped().isEmpty() ? "" : "Could not add: " + String.join("; ", done.skipped()) + ". ")
                         + "Reload mods to use it.";

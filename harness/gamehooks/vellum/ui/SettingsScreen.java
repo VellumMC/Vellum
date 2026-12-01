@@ -12,6 +12,7 @@ import vellum.autoinstall.ClientBridge;
 public final class SettingsScreen extends VellumScreen {
     Button downloads;
     Button consent;
+    Button reload;
     String error = "";
 
     public SettingsScreen(Screen parent) {
@@ -36,6 +37,10 @@ public final class SettingsScreen extends VellumScreen {
             save("autoinstall.client.consent", config().clientConsent().equals("ask") ? "always" : "ask");
             refresh();
         }).bounds(width / 2 - w / 2, 100, w, 20).build());
+        reload = addRenderableWidget(Button.builder(Component.empty(), b -> {
+            save("ui.ask-reload", Boolean.toString(!AutoConfig.flag(ClientBridge.FILE, "ui.ask-reload", true)));
+            refresh();
+        }).bounds(width / 2 - w / 2, 132, w, 20).build());
         refresh();
     }
 
@@ -57,6 +62,7 @@ public final class SettingsScreen extends VellumScreen {
         downloads.setMessage(Component.literal("Download server modpacks: " + (c.clientEnabled() ? "On" : "Off")));
         consent.setMessage(Component.literal("Before installing: " + (c.clientConsent().equals("always") ? "Install automatically" : "Ask me")));
         consent.active = c.clientEnabled();
+        reload.setMessage(Component.literal("After installing a mod: " + (AutoConfig.flag(ClientBridge.FILE, "ui.ask-reload", true) ? "Ask to reload" : "Never ask")));
     }
 
     @Override
@@ -66,9 +72,9 @@ public final class SettingsScreen extends VellumScreen {
         int room = Math.min(360, width - 32);
         g.textWithWordWrap(font, Component.literal("A server can offer mods or a modpack file when you join. They are kept in their own folder, "
                 + "your mods folder is not touched. Mods run with full access to your computer, so only allow this for servers you trust."),
-                width / 2 - room / 2, 130, room, Style.GREY);
+                width / 2 - room / 2, 160, room, Style.GREY);
         if (!error.isEmpty()) {
-            g.centeredText(font, error, width / 2, 180, 0xFFFF6060);
+            g.centeredText(font, error, width / 2, 210, 0xFFFF6060);
         }
     }
 }

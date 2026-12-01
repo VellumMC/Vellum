@@ -35,6 +35,20 @@ public record AutoConfig(boolean serverEnabled, int serverPort, boolean serverRe
                 integer(p, "autoinstall.client.max-files", d.maxFiles()));
     }
 
+    /** A true or false option from the file, or the default when it is missing or not a boolean. */
+    public static boolean flag(Path file, String key, boolean fallback) {
+        Properties p = new Properties();
+        if (Files.isRegularFile(file)) {
+            try (InputStream in = Files.newInputStream(file)) {
+                p.load(in);
+            } catch (IOException e) {
+                return fallback;
+            }
+        }
+        String v = p.getProperty(key, "").trim();
+        return v.equalsIgnoreCase("true") || (!v.equalsIgnoreCase("false") && fallback);
+    }
+
     /** Sets one key in the file, keeping every other line, comment and key as it was. */
     public static synchronized void set(Path file, String key, String value) throws IOException {
         java.util.List<String> lines = Files.isRegularFile(file) ? new java.util.ArrayList<>(Files.readAllLines(file)) : new java.util.ArrayList<>();

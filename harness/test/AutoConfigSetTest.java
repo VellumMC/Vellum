@@ -20,6 +20,15 @@ public class AutoConfigSetTest {
             MixinTestSupport.check("read back", !c.clientEnabled() && c.clientConsent().equals("always") && c.serverPort() == 30000 && c.serverName().equals("Mine"));
             return null;
         });
+        MixinTestSupport.run("a true or false option falls back when missing or odd", () -> {
+            Path file = Files.createTempDirectory("autoconfig").resolve("v.properties");
+            MixinTestSupport.check("missing file uses the default", AutoConfig.flag(file, "ui.ask-reload", true) && !AutoConfig.flag(file, "ui.ask-reload", false));
+            AutoConfig.set(file, "ui.ask-reload", "false");
+            MixinTestSupport.check("false is read", !AutoConfig.flag(file, "ui.ask-reload", true));
+            AutoConfig.set(file, "ui.ask-reload", "maybe");
+            MixinTestSupport.check("odd text uses the default", AutoConfig.flag(file, "ui.ask-reload", true));
+            return null;
+        });
         System.exit(MixinTestSupport.finish());
     }
 }
