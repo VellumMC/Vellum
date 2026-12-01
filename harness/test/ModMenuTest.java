@@ -18,9 +18,18 @@ public class ModMenuTest {
     }
 
     static ModContainer container(String id, String name, boolean nested) {
+        return container(id, name, nested, "");
+    }
+
+    static ModContainer container(String id, String name, boolean nested, String extra) {
         ClassLoader cl = ModMenuTest.class.getClassLoader();
-        ModMetadata meta = (ModMetadata) Proxy.newProxyInstance(cl, new Class<?>[]{ModMetadata.class},
-                (p, m, a) -> m.getName().equals("getId") ? id : name);
+        ModMetadataImpl real;
+        try {
+            real = ModMetadataImpl.parse("{\"schemaVersion\":1,\"id\":\"" + id + "\",\"version\":\"1\",\"name\":\"" + name + "\"" + extra + "}");
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        ModMetadata meta = real;
         return (ModContainer) Proxy.newProxyInstance(cl, new Class<?>[]{ModContainer.class},
                 (p, m, a) -> m.getName().equals("getMetadata") ? meta : nested ? Optional.of(p) : Optional.empty());
     }
@@ -41,6 +50,14 @@ public class ModMenuTest {
                     container("fabricloader", "Fabric Loader", false)));
             MixinTestSupport.eq("sorted, without built-ins and bundled mods", List.of("a", "b"),
                     list.stream().map(m -> m.getMetadata().getId()).toList());
+            return null;
+        });
+        MixinTestSupport.run("libraries and children stay out of the list", () -> {
+            List<ModContainer> list = ModList.installed(List.of(container("lib", "Lib", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"library\"]}}"),
+                    container("kid", "Kid", false, ",\"custom\":{\"modmenu\":{\"parent\":\"fabric-api\"}}"),
+                    container("api", "Fabric API", false, ",\"custom\":{\"modmenu\":{\"badges\":[\"client\"]}}"),
+                    container("plain", "Plain", false)));
+            MixinTestSupport.eq("only real mods", List.of("api", "plain"), list.stream().map(m -> m.getMetadata().getId()).toList());
             return null;
         });
         MixinTestSupport.run("reload from the menu", () -> {
