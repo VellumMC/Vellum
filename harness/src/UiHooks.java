@@ -4,6 +4,7 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.CodeElement;
 import java.lang.classfile.CodeTransform;
 import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.ConstantInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.instruction.ReturnInstruction;
 import java.lang.constant.ClassDesc;
@@ -15,6 +16,8 @@ final class UiHooks {
     }
 
     static final ClassDesc UI = ClassDesc.of("vellum.ui.VellumUi");
+    static final String MOJANG_APP_ID = "com.mojang.minecraft";
+    static final String APP_ID = "net.vellum.game";
     static final ClassDesc WINDOW_ICON = ClassDesc.of("vellum.ui.WindowIcon");
     static final ClassDesc SINK = ClassDesc.of("vellum.status.StatusSink");
     static final ClassDesc CODEC_WRAP = ClassDesc.of("vellum.status.StatusCodec");
@@ -37,13 +40,30 @@ final class UiHooks {
             case "net.minecraft.client.multiplayer.ServerStatusPinger$1" -> transform(loader, bytes, "handleStatusResponse", null, new PingSeen());
             case "net.minecraft.network.protocol.status.ServerStatus" -> transform(loader, bytes, "<clinit>", null, new CodecWrap());
             case "com.mojang.blaze3d.platform.IconSet" -> transform(loader, bytes, "getStandardIcons", null, new WindowIcons());
+            case "com.mojang.blaze3d.systems.RenderSystem" -> appId(loader, bytes);
             default -> bytes;
         };
     }
 
-    static byte[] transform(ClassLoader loader, byte[] bytes, String method, String desc, CodeTransform t) {
-        ClassFile cf = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(
+    // The desktop picks a taskbar icon by app ID, and Mojang's ID matches the official launcher's entry instead of the window icon.
+    static byte[] appId(ClassLoader loader, byte[] bytes) {
+        ClassFile cf = classFile(loader);
+        return cf.transformClass(cf.parse(bytes), ClassTransform.transformingMethodBodies((cb, ce) -> {
+            if (ce instanceof ConstantInstruction c && MOJANG_APP_ID.equals(c.constantValue())) {
+                cb.ldc(APP_ID);
+            } else {
+                cb.with(ce);
+            }
+        }));
+    }
+
+    static ClassFile classFile(ClassLoader loader) {
+        return ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(
                 java.lang.classfile.ClassHierarchyResolver.defaultResolver().orElse(java.lang.classfile.ClassHierarchyResolver.ofResourceParsing(loader))));
+    }
+
+    static byte[] transform(ClassLoader loader, byte[] bytes, String method, String desc, CodeTransform t) {
+        ClassFile cf = classFile(loader);
         return cf.transformClass(cf.parse(bytes), ClassTransform.transformingMethodBodies(
                 m -> m.methodName().stringValue().equals(method) && (desc == null || m.methodType().stringValue().equals(desc)), t));
     }
