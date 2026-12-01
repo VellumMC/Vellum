@@ -35,6 +35,28 @@ public record AutoConfig(boolean serverEnabled, int serverPort, boolean serverRe
                 integer(p, "autoinstall.client.max-files", d.maxFiles()));
     }
 
+    /** Sets one key in the file, keeping every other line, comment and key as it was. */
+    public static synchronized void set(Path file, String key, String value) throws IOException {
+        java.util.List<String> lines = Files.isRegularFile(file) ? new java.util.ArrayList<>(Files.readAllLines(file)) : new java.util.ArrayList<>();
+        boolean found = false;
+        for (int i = 0; i < lines.size(); i++) {
+            String t = lines.get(i).strip();
+            if (!t.startsWith("#") && !t.startsWith("!") && (t.startsWith(key + "=") || t.startsWith(key + " =") || t.startsWith(key + ":"))) {
+                lines.set(i, key + "=" + value);
+                found = true;
+            }
+        }
+        if (!found) {
+            lines.add(key + "=" + value);
+        }
+        if (file.getParent() != null) {
+            Files.createDirectories(file.getParent());
+        }
+        Path part = file.resolveSibling(file.getFileName() + ".part");
+        Files.write(part, lines);
+        Files.move(part, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
     static boolean bool(Properties p, String key) {
         return Boolean.parseBoolean(p.getProperty(key, "false").trim());
     }

@@ -26,7 +26,12 @@ public final class ClientBridge {
     private ClientBridge() {
     }
 
-    static final AutoConfig CONFIG = AutoConfig.load(Path.of("config/vellum.properties"));
+    public static final Path FILE = Path.of("config/vellum.properties");
+
+    /** Read again on every use, so the settings screen takes effect at once. */
+    static AutoConfig config() {
+        return AutoConfig.load(FILE);
+    }
 
     public static CustomQueryPayload readOffer(Identifier id, FriendlyByteBuf buf) {
         return Payloads.CHANNEL.equals(id) ? new Payloads.Offer(Payloads.rest(buf)) : null;
@@ -61,7 +66,7 @@ public final class ClientBridge {
             String packName = o.get("name") instanceof String s ? s : "";
             Path profile = Packs.dir(manifest);
             boolean installed = Installer.installedManifest(profile).equals(manifest);
-            String status = !CONFIG.clientEnabled() ? "disabled" : installed ? (Packs.isActive(manifest) ? "ok" : "switch") : "needed";
+            String status = !config().clientEnabled() ? "disabled" : installed ? (Packs.isActive(manifest) ? "ok" : "switch") : "needed";
             ((Connection) Payloads.field(listener, "connection")).send(new ServerboundCustomQueryAnswerPacket(pkt.transactionId(),
                     new Payloads.Answer("{\"v\":1,\"status\":\"" + status + "\"}")));
             Payloads.log("server offered a modpack, answered " + status);
@@ -89,13 +94,13 @@ public final class ClientBridge {
         String type = sd.type().name();
         Thread t = new Thread(() -> {
             try {
-                Manifest m = Installer.fetchManifest(host, port, manifest, CONFIG);
+                Manifest m = Installer.fetchManifest(host, port, manifest, config());
                 Installer.Plan plan = Installer.plan(m, profile);
-                if (CONFIG.clientConsent().equals("never")) {
+                if (config().clientConsent().equals("never")) {
                     Payloads.log("not installing, consent is set to never");
                     return;
                 }
-                if (CONFIG.clientConsent().equals("ask") && !ask(mc, host, plan)) {
+                if (config().clientConsent().equals("ask") && !ask(mc, host, plan)) {
                     Payloads.log("the player declined");
                     return;
                 }
