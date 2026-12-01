@@ -19,6 +19,32 @@ public final class Demo {
                 + art("client", v) + ",\"server\":" + art("server", v) + ",\"prism\":null}";
     }
 
+    public static vellum.installer.PrismProcs.Runner fakeExtract() {
+        return (cmd, dir, timeout) -> {
+            java.nio.file.Path root = dir.resolve("squashfs-root");
+            java.nio.file.Path bin = root.resolve("shared").resolve("bin").resolve("prismlauncher");
+            java.nio.file.Files.createDirectories(bin.getParent());
+            java.nio.file.Files.write(bin, binary());
+            bin.toFile().setExecutable(true);
+            java.nio.file.Files.writeString(root.resolve("AppRun"), "#!/bin/sh\n");
+            root.resolve("AppRun").toFile().setExecutable(true);
+            return new vellum.installer.PrismProcs.Result(0, "", false);
+        };
+    }
+
+    public static byte[] appImage() {
+        byte[] b = new byte[4096];
+        new java.util.Random(3).nextBytes(b);
+        b[0] = 0x7f;
+        b[1] = 'E';
+        b[2] = 'L';
+        b[3] = 'F';
+        b[8] = 'A';
+        b[9] = 'I';
+        b[10] = 2;
+        return b;
+    }
+
     public static byte[] binary() {
         java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
         java.util.Random r = new java.util.Random(7);

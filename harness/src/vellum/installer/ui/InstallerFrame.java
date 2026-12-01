@@ -33,6 +33,8 @@ public final class InstallerFrame {
         Hosts hosts = Hosts.fromEnvironment();
         Bundled bundled = Bundled.fromResources();
         AppView view = new AppView(scene, hosts, bundled, worker, vellum.installer.PrismLocator.Env.system());
+        javax.swing.Timer poll = new javax.swing.Timer(3000, e -> view.pollRunning());
+        poll.setCoalesce(true);
         scene.resize(AppView.WIDTH, AppView.HEIGHT);
         view.refreshThemeLabel();
         ViewCanvas canvas = new ViewCanvas(scene);
@@ -48,6 +50,7 @@ public final class InstallerFrame {
         frame.addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
+                poll.stop();
                 canvas.stop();
                 frame.dispose();
                 System.exit(0);
@@ -58,6 +61,7 @@ public final class InstallerFrame {
         frame.setVisible(true);
         canvas.requestFocusInWindow();
         view.refreshPrism();
+        poll.start();
         view.loadCatalog((h, b, warn) -> Catalog.load(h, b, false, AppView.AGENT, warn));
     }
 }

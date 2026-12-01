@@ -21,7 +21,7 @@ import vellum.installer.ServerInstall;
 public final class AppView implements Scene.Layout {
     public static final float WIDTH = 720f;
     public static final float HEIGHT = 660f;
-    public static final float MIN_WIDTH = 600f;
+    public static final float MIN_WIDTH = 640f;
     public static final float MIN_HEIGHT = 620f;
     public static final float MAX_COLUMN = 760f;
     public static final String AGENT = "vellum-installer";
@@ -60,6 +60,7 @@ public final class AppView implements Scene.Layout {
     public final Label prismStatus;
     public final Button prismRestore;
     public final Label prismNote;
+    public final Check prismReplace;
     public final Label clientCaption;
     public final Field clientDir;
     public final Button browseClient;
@@ -101,6 +102,7 @@ public final class AppView implements Scene.Layout {
         prismChoose = scene.add(new Button(scene, "prism-choose", "Choose Prism...", Button.Style.FLAT));
         prismStatus = scene.add(new Label(scene, "prism-status", " ", Label.Role.BODY).lines(2));
         prismRestore = scene.add(new Button(scene, "prism-restore", "Restore original", Button.Style.FLAT));
+        prismReplace = scene.add(new Check(scene, "prism-replace", "Also use Vellum Prism when I start Prism the old way"));
         prismNote = scene.add(new Label(scene, "prism-note", "Restart Prism, then Edit Instance, Version, Install Loader, Vellum.", Label.Role.CAPTION).lines(2));
         clientCaption = scene.add(new Label(scene, "client-caption", "Game folder", Label.Role.CAPTION));
         clientDir = scene.add(new Field(scene, "client-dir"));
@@ -199,9 +201,13 @@ public final class AppView implements Scene.Layout {
         for (Widget w : List.of(clientCaption, clientDir, browseClient)) {
             w.visible = folder;
         }
-        for (Widget w : List.of(prismCaption, prismSelect, prismChoose, prismStatus, prismRestore, prismNote)) {
+        for (Widget w : List.of(prismCaption, prismSelect, prismChoose, prismStatus, prismRestore)) {
             w.visible = patch;
         }
+        PrismLocator.Candidate sel = selectedPrism();
+        boolean app = sel != null && sel.kind() == PrismLocator.Kind.APPIMAGE;
+        prismReplace.visible = patch && app;
+        prismNote.visible = patch && !app;
         for (Widget w : List.of(serverCaption, serverDir, browseServer, eula, eulaLink, download)) {
             w.visible = !client;
         }
@@ -216,7 +222,7 @@ public final class AppView implements Scene.Layout {
         boolean ok = !busy && catalog != null && !catalog.empty();
         if (patch) {
             PrismLocator.Candidate c = selectedPrism();
-            ok &= c != null && c.blocked() == null && c.status().state() != vellum.installer.PrismPatcher.State.UNSUPPORTED;
+            ok &= c != null && c.usable() && !c.running();
         }
         install.setEnabled(ok);
     }
@@ -276,10 +282,35 @@ public final class AppView implements Scene.Layout {
         } else {
             prismStatus.setText(c.statusLine());
             prismStatus.tone(c.blocked() != null || c.status().state() == vellum.installer.PrismPatcher.State.UNSUPPORTED ? 2
-                    : c.patched() ? 1 : 0);
-            prismRestore.setEnabled(c.blocked() == null && java.nio.file.Files.isRegularFile(vellum.installer.PrismPatcher.recordOf(c.program())));
+                    : c.running() ? 3 : c.patched() ? 1 : 0);
+            prismRestore.setEnabled(c.blocked() == null && java.nio.file.Files.isRegularFile(c.kind() == PrismLocator.Kind.APPIMAGE
+                    ? vellum.installer.AppImageFlow.folderOf(c.program()).resolve(vellum.installer.AppImageFlow.RECORD) : vellum.installer.PrismPatcher.recordOf(c.program())));
         }
+        PrismLocator.Candidate cur = selectedPrism();
+        boolean isApp = cur != null && cur.kind() == PrismLocator.Kind.APPIMAGE;
+        boolean patchMode = tabs.selected() == 0 && prism.isSelected();
+        prismReplace.visible = patchMode && isApp;
+        prismNote.visible = patchMode && !isApp;
         refreshInstallEnabled();
+    }
+
+    public void pollRunning() {
+        if (busy || candidates.isEmpty()) {
+            return;
+        }
+        List<PrismLocator.Candidate> snapshot = new ArrayList<>(candidates);
+        worker.execute(() -> {
+            List<PrismLocator.Candidate> now = PrismLocator.refreshRunning(env, snapshot);
+            scene.post(() -> {
+                boolean changed = now.size() != candidates.size();
+                for (int i = 0; !changed && i < now.size(); i++) {
+                    changed = now.get(i).running() != candidates.get(i).running();
+                }
+                if (changed && !busy) {
+                    setPrism(now, selectedPrism() == null ? null : selectedPrism().program());
+                }
+            });
+        });
     }
 
     private void choosePrism() {
@@ -483,11 +514,12 @@ public final class AppView implements Scene.Layout {
         bar.reset();
         bar.setBusy(true);
         bar.set(0.02f, "Starting");
+        boolean replace = prismReplace.visible && prismReplace.checked();
         log.add("Patching " + c.program() + " for Vellum " + pick.version() + "...");
         worker.execute(() -> {
             try {
                 Progress progress = (m, f) -> scene.post(() -> bar.set((float) f, m));
-                Report r = PrismFlow.patch(hosts, AGENT, c, pick, progress);
+                Report r = PrismFlow.patch(hosts, AGENT, c, pick, env, new PrismFlow.Options(replace, false), progress);
                 scene.post(() -> {
                     finished(pick, mc, r, null, "Patched Prism for Vellum " + pick.version());
                     refreshAfterPrism(c);
@@ -557,6 +589,7 @@ public final class AppView implements Scene.Layout {
         prismStatus.bounds(xi, py + 86, iw, 34);
         prismRestore.bounds(xi, py + 128, 150, 36);
         prismNote.bounds(xi + 164, py + 128, iw - 164, 36);
+        prismReplace.bounds(xi + 164, py + 128, Math.min(prismReplace.preferredWidth(), iw - 164), 36);
         clientCaption.bounds(xi, py + 38, capw, 38);
         clientDir.bounds(xi + capw + 4, py + 38, iw - capw - 4 - bw - 12, 38);
         browseClient.bounds(xi + iw - bw, py + 38, bw, 38);

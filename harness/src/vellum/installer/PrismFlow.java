@@ -80,6 +80,15 @@ public final class PrismFlow {
         return report;
     }
 
+    static String shown(Path p, Path home) {
+        if (home == null) {
+            return p.toString();
+        }
+        Path h = home.toAbsolutePath().normalize();
+        Path n = p.toAbsolutePath().normalize();
+        return n.startsWith(h) && !n.equals(h) ? "~/" + h.relativize(n).toString().replace('\\', '/') : n.toString();
+    }
+
     public static String describe(PrismLocator.Candidate c) {
         if (c.blocked() != null) {
             return "Cannot patch: " + c.blocked();
@@ -92,14 +101,14 @@ public final class PrismFlow {
         if (st == PrismPatcher.State.UNSUPPORTED) {
             return c.status().summary();
         }
-        String data = c.dataDir() == null ? "" : " in " + c.dataDir();
+        String data = c.dataDir() == null ? "" : " in " + shown(c.dataDir(), c.home());
         if (app) {
             Path dir = AppImageFlow.folderOf(c.program());
             if (st == PrismPatcher.State.PATCHED) {
-                return "Patched. Start it with " + dir.getParent().resolve(AppImageFlow.SCRIPT) + " or the menu entry Prism Launcher (Vellum).";
+                return "Patched. Start it with " + shown(dir.getParent().resolve(AppImageFlow.SCRIPT), c.home()) + " or the menu entry Prism Launcher (Vellum).";
             }
             String lead = st == PrismPatcher.State.PARTIAL ? "Prism was updated since the last patch. Patch will redo it: extract" : "Will extract";
-            return lead + " the AppImage to " + dir.resolve("squashfs-root") + ", patch it, add Vellum to Prism's version list" + data
+            return lead + " the AppImage to " + shown(dir.resolve("squashfs-root"), c.home()) + ", patch it, add Vellum to Prism's version list" + data
                     + ", and add a launcher. The AppImage itself is not changed.";
         }
         if (st == PrismPatcher.State.PATCHED) {
@@ -108,7 +117,7 @@ public final class PrismFlow {
         if (st == PrismPatcher.State.PARTIAL) {
             return c.status().summary();
         }
-        return "Will patch " + c.program() + ", back up the original next to it, and add Vellum to Prism's version list" + data + ".";
+        return "Will patch " + shown(c.program(), c.home()) + ", back up the original next to it, and add Vellum to Prism's version list" + data + ".";
     }
 
     public static Report restore(PrismLocator.Candidate c) throws IOException {

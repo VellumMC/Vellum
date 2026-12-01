@@ -11,13 +11,14 @@ import vellum.installer.Hosts;
 import vellum.installer.Palette;
 import vellum.installer.PrismLocator;
 import vellum.installer.PrismPatcher;
+import vellum.installer.PrismProcs;
 
 public final class Render {
     public record Options(Path out, boolean dark, int tab, String state, double scale, String hover, String focus, int width, int height,
             Path browseDir) {
     }
 
-    static final List<String> STATES = List.of("idle", "busy", "success", "error", "browse", "dropdown", "prism-none", "prism-found", "prism-patched", "prism-blocked");
+    static final List<String> STATES = List.of("idle", "busy", "success", "error", "browse", "dropdown", "prism-none", "prism-found", "prism-patched", "prism-blocked", "prism-appimage-ready", "prism-appimage-running", "prism-appimage-patched");
     private static final List<Path> TEMP = new java.util.ArrayList<>();
 
     private Render() {
@@ -33,7 +34,7 @@ public final class Render {
     }
 
     public static String usage() {
-        return "Render: --render out.png [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown|prism-none|prism-found|prism-patched|prism-blocked] "
+        return "Render: --render out.png [--theme dark|light] [--tab client|server] [--state idle|busy|success|error|browse|dropdown|prism-none|prism-found|prism-patched|prism-blocked|prism-appimage-ready|prism-appimage-running|prism-appimage-patched] "
                 + "[--scale 1|2] [--hover id] [--focus id] [--size WxH] [--browse-dir folder]";
     }
 
@@ -197,6 +198,29 @@ public final class Render {
                     program(home, "Downloads/squashfs-root/shared/bin/prismlauncher");
                     if (state.equals("prism-patched")) {
                         PrismPatcher.patch(main, "render");
+                    }
+                }
+                case "prism-appimage-ready", "prism-appimage-running", "prism-appimage-patched" -> {
+                    Path dir = Files.createDirectories(home.resolve("Applications/PrismLauncher"));
+                    Path img = dir.resolve("PrismLauncher-Linux-x86_64.AppImage");
+                    Files.write(img, Demo.appImage());
+                    img.toFile().setExecutable(true);
+                    Path data = Files.createDirectories(dir.resolve("data"));
+                    Path apps = Files.createDirectories(home.resolve(".local/share/applications"));
+                    Files.writeString(apps.resolve("org.prismlauncher.PrismLauncher.desktop"), "[Desktop Entry]\nName=Prism Launcher\nExec=\"" + img
+                            + "\" -d \"" + data + "\" %U\nIcon=prismlauncher\nCategories=Game;\n");
+                    env = env.withRunner(Demo.fakeExtract());
+                    if (state.equals("prism-appimage-running")) {
+                        PrismProcs.Proc runtime = new PrismProcs.Proc(100, 1, List.of(img.toString(), "-d", data.toString()), img, home);
+                        PrismProcs.Proc child = new PrismProcs.Proc(101, 100, List.of("/tmp/.mount_PrismLabcdef/bin/prismlauncher", "-d", data.toString()), null, home);
+                        env = env.withProcs(() -> List.of(runtime, child));
+                    }
+                    if (state.equals("prism-appimage-patched")) {
+                        vellum.installer.Bundled b = new vellum.installer.Bundled("0.2.0", List.of("26.3"),
+                                () -> new java.io.ByteArrayInputStream("demo client".getBytes()), () -> new java.io.ByteArrayInputStream("demo server".getBytes()));
+                        PrismLocator.Candidate c = PrismLocator.detect(env).get(0);
+                        vellum.installer.PrismFlow.patch(Hosts.standard(), "render", c, b.pick(null), env, vellum.installer.PrismFlow.DEFAULTS,
+                                vellum.installer.Progress.NONE);
                     }
                 }
                 case "prism-blocked" -> {

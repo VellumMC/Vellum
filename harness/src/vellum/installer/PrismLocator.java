@@ -15,7 +15,7 @@ public final class PrismLocator {
 
     public enum Kind {
         NATIVE("Native package"), USER("User install"), PORTABLE("Portable or tarball"), EXTRACTED_APPIMAGE("Extracted AppImage"),
-        WINDOWS("Windows install"), MAC_APP("macOS app"), FLATPAK("Flatpak"), APPIMAGE("AppImage file"), CUSTOM("Chosen program");
+        WINDOWS("Windows install"), MAC_APP("macOS app"), FLATPAK("Flatpak"), APPIMAGE("AppImage"), CUSTOM("Chosen program");
 
         public final String label;
 
@@ -77,9 +77,9 @@ public final class PrismLocator {
     }
 
     public record Candidate(Kind kind, String label, Path program, Path dataDir, String blocked, PrismPatcher.Status status, List<String> sources,
-            String dataSource, boolean running, long pid, String icon, String categories, String text) {
+            String dataSource, boolean running, long pid, String icon, String categories, String text, Path home) {
         public Candidate(Kind kind, String label, Path program, Path dataDir, String blocked, PrismPatcher.Status status) {
-            this(kind, label, program, dataDir, blocked, status, List.of(), "", false, 0, "", "", "");
+            this(kind, label, program, dataDir, blocked, status, List.of(), "", false, 0, "", "", "", null);
         }
 
         public boolean canPatch() {
@@ -111,11 +111,11 @@ public final class PrismLocator {
         }
 
         public Candidate withRunning(boolean r, long p) {
-            return new Candidate(kind, label, program, dataDir, blocked, status, sources, dataSource, r, p, icon, categories, text);
+            return new Candidate(kind, label, program, dataDir, blocked, status, sources, dataSource, r, p, icon, categories, text, home);
         }
 
         public Candidate withText(String t) {
-            return new Candidate(kind, label, program, dataDir, blocked, status, sources, dataSource, running, pid, icon, categories, t);
+            return new Candidate(kind, label, program, dataDir, blocked, status, sources, dataSource, running, pid, icon, categories, t, home);
         }
 
         @Override
@@ -349,7 +349,7 @@ public final class PrismLocator {
         }
         String label = kind == Kind.FLATPAK ? "Prism Launcher (Flatpak)" : "Prism Launcher " + p;
         Candidate c = new Candidate(kind, label, p, kind == Kind.FLATPAK ? null : a.data, blocked, st, List.copyOf(a.sources), a.dataSource, a.running,
-                a.pid, a.icon, a.categories, "");
+                a.pid, a.icon, a.categories, "", env.home());
         return c.withText(describeLine(env, c));
     }
 

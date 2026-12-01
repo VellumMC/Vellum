@@ -418,7 +418,7 @@ public class InstallerUiTest {
     }
 
     static void layoutTests() {
-        int[][] sizes = {{600, 620}, {720, 660}, {900, 700}, {1400, 900}, {640, 800}, {1920, 1080}};
+        int[][] sizes = {{640, 620}, {720, 660}, {900, 700}, {1400, 900}, {640, 800}, {1920, 1080}};
         for (int[] sz : sizes) {
             for (int tab = 0; tab < 3; tab++) {
                 Scene s = new Scene();
