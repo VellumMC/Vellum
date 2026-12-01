@@ -18,6 +18,8 @@ core() {
     jrun javac --release 25 -cp "$P/harness/lib/*" -d "$B/classes" $(find "$P/harness/src" -name '*.java')
     mkdir -p "$B/classes/vellum-icons"
     cp "$P"/icons/* "$B/classes/vellum-icons/"
+    mkdir -p "$B/classes/vellum-window"
+    cp "$P"/branding/vellum-{32,64,128,256}.png "$B/classes/vellum-window/"
     if [ -n "${VELLUM_RELEASE:-}" ]; then
         echo "type=release" > "$B/classes/vellum-build.properties"
     fi

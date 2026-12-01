@@ -15,6 +15,7 @@ final class UiHooks {
     }
 
     static final ClassDesc UI = ClassDesc.of("vellum.ui.VellumUi");
+    static final ClassDesc WINDOW_ICON = ClassDesc.of("vellum.ui.WindowIcon");
     static final ClassDesc SINK = ClassDesc.of("vellum.status.StatusSink");
     static final ClassDesc CODEC_WRAP = ClassDesc.of("vellum.status.StatusCodec");
     static final ClassDesc CODEC = ClassDesc.of("com.mojang.serialization.Codec");
@@ -35,6 +36,7 @@ final class UiHooks {
                     transform(loader, bytes, "extractContent", null, new EntryLine());
             case "net.minecraft.client.multiplayer.ServerStatusPinger$1" -> transform(loader, bytes, "handleStatusResponse", null, new PingSeen());
             case "net.minecraft.network.protocol.status.ServerStatus" -> transform(loader, bytes, "<clinit>", null, new CodecWrap());
+            case "com.mojang.blaze3d.platform.IconSet" -> transform(loader, bytes, "getStandardIcons", null, new WindowIcons());
             default -> bytes;
         };
     }
@@ -44,6 +46,16 @@ final class UiHooks {
                 java.lang.classfile.ClassHierarchyResolver.defaultResolver().orElse(java.lang.classfile.ClassHierarchyResolver.ofResourceParsing(loader))));
         return cf.transformClass(cf.parse(bytes), ClassTransform.transformingMethodBodies(
                 m -> m.methodName().stringValue().equals(method) && (desc == null || m.methodType().stringValue().equals(desc)), t));
+    }
+
+    static final class WindowIcons implements CodeTransform {
+        @Override
+        public void accept(CodeBuilder cb, CodeElement ce) {
+            if (ce instanceof ReturnInstruction) {
+                cb.invokestatic(WINDOW_ICON, "icons", MethodTypeDesc.of(ConstantDescs.CD_List, ConstantDescs.CD_List));
+            }
+            cb.with(ce);
+        }
     }
 
     static final class TitleButton implements CodeTransform {
