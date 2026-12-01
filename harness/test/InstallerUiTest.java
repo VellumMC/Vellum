@@ -679,6 +679,53 @@ public class InstallerUiTest {
                 && n.selectedPrism().program().equals(squash.toAbsolutePath().normalize()));
     }
 
+
+    static void appImageUiTests() throws Exception {
+        byte[] client = "client-jar-0.0.1-test".repeat(20).getBytes(StandardCharsets.UTF_8);
+        byte[] server = "server-jar-0.0.1-test".repeat(20).getBytes(StandardCharsets.UTF_8);
+        Bundled bundled = new Bundled("0.0.1-test", List.of("26.3"), () -> new ByteArrayInputStream(client), () -> new ByteArrayInputStream(server));
+        Path base = fresh("aui");
+        Path home = Files.createDirectories(base.resolve("home"));
+        Path appDir = Files.createDirectories(home.resolve("Applications/PrismLauncher"));
+        Path image = appDir.resolve("PrismLauncher-Linux-x86_64.AppImage");
+        Files.write(image, Demo.appImage());
+        image.toFile().setExecutable(true);
+        Path data = Files.createDirectories(appDir.resolve("data"));
+        Files.createDirectories(home.resolve(".local/share/applications"));
+        Files.writeString(home.resolve(".local/share/applications/org.prismlauncher.PrismLauncher.desktop"), "[Desktop Entry]\nName=Prism Launcher\nExec=" + image + " -d " + data + "\nIcon=p\n");
+        java.util.concurrent.atomic.AtomicBoolean running = new java.util.concurrent.atomic.AtomicBoolean(true);
+        PrismLocator.Env env = PrismLocator.Env.of("Linux", home, Files.createDirectories(base.resolve("root")), java.util.Map.of()).withRunner(Demo.fakeExtract())
+                .withProcs(() -> running.get() ? List.of(new vellum.installer.PrismProcs.Proc(7, 1, List.of(image.toString(), "-d", data.toString()), image, home)) : List.of());
+        AppView v = prismView(env, bundled);
+        Scene s = v.scene();
+        MixinTestSupport.eq("one detected AppImage", 1, v.prismCandidates().size());
+        MixinTestSupport.eq("dropdown entry shows kind, running state and data", "AppImage, running, not patched, data: ~/Applications/PrismLauncher/data", v.prismSelect.selectedText());
+        MixinTestSupport.check("running disables Patch and says why", !v.install.enabled() && v.prismStatus.text().equals("Prism is running. Close it, then press Patch Prism.") && v.prismStatus.tone() == 3);
+        MixinTestSupport.check("replace option shown only for an AppImage", v.prismReplace.visible && !v.prismNote.visible);
+        running.set(false);
+        v.pollRunning();
+        MixinTestSupport.check("closing Prism enables the button by itself", v.install.enabled() && !v.prismCandidates().get(0).running()
+                && v.prismStatus.text().startsWith("Will extract the AppImage to ~/Applications/PrismLauncher/PrismLauncher-Vellum/squashfs-root"));
+        running.set(true);
+        v.pollRunning();
+        MixinTestSupport.check("starting Prism disables it again", !v.install.enabled());
+        running.set(false);
+        v.pollRunning();
+        MixinTestSupport.eq("focus order with the replace option", List.of("theme", "versions", "minecraft", "prereleases", "tabs", "prism", "prism-select", "prism-choose", "prism-replace", "install", "log"), order(s));
+        s.setFocus(v.prismReplace);
+        s.key(k(KeyEvent.VK_SPACE));
+        MixinTestSupport.check("space ticks the replace option", v.prismReplace.checked());
+        click(s, v.install);
+        MixinTestSupport.check("one click patch succeeds", v.message.kind() == Message.Kind.SUCCESS && v.message.title().startsWith("Patched Prism"));
+        MixinTestSupport.check("launcher script, menu entry and replacement exist", Files.isExecutable(appDir.resolve("Prism-Vellum.sh"))
+                && Files.isRegularFile(home.resolve(".local/share/applications/prism-vellum.desktop")) && Files.isRegularFile(appDir.resolve("PrismLauncher-Linux-x86_64.AppImage.vellum-orig")));
+        MixinTestSupport.check("status says how to start it", v.prismStatus.text().startsWith("Patched. Start it with ~/Applications/PrismLauncher/Prism-Vellum.sh") && v.prismRestore.enabled());
+        MixinTestSupport.check("the log lists the created files", v.log.rawLines().stream().anyMatch(l -> l.contains("launcher script")));
+        click(s, v.prismRestore);
+        MixinTestSupport.check("restore through the UI", v.message.title().startsWith("Restored") && vellum.installer.AppImageFlow.isAppImage(image) && !Files.exists(appDir.resolve("Prism-Vellum.sh")));
+        MixinTestSupport.check("the button offers the patch again", v.install.enabled() && !v.prismStatus.text().startsWith("Patched"));
+    }
+
     static void renderTests() throws Exception {
         Path dir = fresh("render");
         for (double scale : new double[]{1, 2}) {
@@ -706,7 +753,7 @@ public class InstallerUiTest {
         MixinTestSupport.check("the gradient ends bluer than it starts", (right & 0xFF) > (rgb & 0xFF) - 2 && ((right >> 16) & 0xFF) < ((rgb >> 16) & 0xFF) + 2);
         MixinTestSupport.check("title text is drawn", differs(dark, 100, 20, 340, 40, Palette.DARK.background.getRGB()));
 
-        String[] states = {"idle", "busy", "success", "error", "browse", "dropdown", "prism-none", "prism-found", "prism-patched", "prism-blocked"};
+        String[] states = {"idle", "busy", "success", "error", "browse", "dropdown", "prism-none", "prism-found", "prism-patched", "prism-blocked", "prism-appimage-ready", "prism-appimage-running", "prism-appimage-patched"};
         List<Integer> hashes = new ArrayList<>();
         for (String st : states) {
             for (String tab : new String[]{"client", "server"}) {
@@ -783,6 +830,7 @@ public class InstallerUiTest {
                 () -> { widgetTests(); return null; },
                 () -> { installTests(); return null; },
                 () -> { prismUiTests(); return null; },
+                () -> { appImageUiTests(); return null; },
                 () -> { renderTests(); return null; }}) {
                 MixinTestSupport.run("ui", t);
             }

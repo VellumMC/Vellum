@@ -31,6 +31,10 @@ import vellum.installer.PrismExport;
 import vellum.installer.PrismFlow;
 import vellum.installer.PrismLocator;
 import vellum.installer.PrismMeta;
+import vellum.installer.AppImageFlow;
+import vellum.installer.DesktopEntries;
+import vellum.installer.PrismProcs;
+import vellum.installer.PrismRunningException;
 import vellum.installer.PrismPatchSet;
 import vellum.installer.PrismPatcher;
 import vellum.installer.Progress;
@@ -1260,6 +1264,332 @@ public class InstallerTest {
         return code;
     }
 
+
+    static byte[] appImageBytes(long seed) {
+        byte[] b = new byte[3000];
+        new java.util.Random(seed).nextBytes(b);
+        b[0] = 0x7f;
+        b[1] = 'E';
+        b[2] = 'L';
+        b[3] = 'F';
+        b[8] = 'A';
+        b[9] = 'I';
+        b[10] = 2;
+        return b;
+    }
+
+    static final java.util.concurrent.atomic.AtomicInteger RUNS = new java.util.concurrent.atomic.AtomicInteger();
+    static final List<List<String>> RUN_CMDS = new ArrayList<>();
+    static final List<Path> RUN_DIRS = new ArrayList<>();
+
+    static PrismProcs.Runner fakeExtract(int exit, boolean timeout) {
+        return (cmd, dir, t) -> {
+            RUNS.incrementAndGet();
+            RUN_CMDS.add(cmd);
+            RUN_DIRS.add(dir);
+            if (timeout) {
+                return new PrismProcs.Result(-1, "", true);
+            }
+            if (exit != 0) {
+                return new PrismProcs.Result(exit, "squashfs: bad magic\nfailed", false);
+            }
+            Path root = dir.resolve("squashfs-root");
+            Files.createDirectories(root.resolve("shared/bin"));
+            Files.write(root.resolve("shared/bin/prismlauncher"), binary(100 + RUNS.get(), true, 1, 1, true));
+            root.resolve("shared/bin/prismlauncher").toFile().setExecutable(true);
+            Files.writeString(root.resolve("AppRun"), "#!/bin/sh\n");
+            root.resolve("AppRun").toFile().setExecutable(true);
+            return new PrismProcs.Result(0, "", false);
+        };
+    }
+
+    record Fx(Path home, Path root, Path appDir, Path image, Path data, PrismLocator.Env env) {
+    }
+
+    static Fx appFixture(String name, PrismProcs.Runner runner, PrismProcs.Reader procs) throws Exception {
+        Path base = fresh(name);
+        Path home = Files.createDirectories(base.resolve("home"));
+        Path root = Files.createDirectories(base.resolve("root"));
+        Path appDir = Files.createDirectories(home.resolve("Applications/Prism Launcher"));
+        Path image = appDir.resolve("PrismLauncher-Linux-x86_64.AppImage");
+        Files.write(image, appImageBytes(1));
+        image.toFile().setExecutable(true);
+        Path data = Files.createDirectories(appDir.resolve("data"));
+        Path apps = Files.createDirectories(home.resolve(".local/share/applications"));
+        Files.writeString(apps.resolve("org.prismlauncher.PrismLauncher.desktop"), "[Desktop Entry]\nName=Prism Launcher\nExec=\"" + image + "\" -d \"" + data
+                + "\" %U\nIcon=prism-icon\nCategories=Game;Custom;\n");
+        PrismLocator.Env env = PrismLocator.Env.of("Linux", home, root, Map.of()).withRunner(runner).withProcs(procs);
+        return new Fx(home, root, appDir, image, data, env);
+    }
+
+    static PrismProcs.Proc proc(long pid, long ppid, Path exe, Path cwd, String... args) {
+        return new PrismProcs.Proc(pid, ppid, List.of(args), exe, cwd);
+    }
+
+    static void procTests() throws Exception {
+        MixinTestSupport.eq("dash d", "/a", PrismProcs.dataArg(List.of("x", "-d", "/a")));
+        MixinTestSupport.eq("long dir", "/b", PrismProcs.dataArg(List.of("x", "--dir", "/b")));
+        MixinTestSupport.eq("dir equals", "/c", PrismProcs.dataArg(List.of("x", "--dir=/c")));
+        MixinTestSupport.eq("dash d equals", "/e", PrismProcs.dataArg(List.of("x", "-d=/e")));
+        MixinTestSupport.check("no data argument", PrismProcs.dataArg(List.of("x", "--launch", "a")) == null && PrismProcs.dataArg(List.of("x", "-d")) == null);
+        Path cwd = Path.of("/work");
+        Path img = Path.of("/home/u/Apps/PrismLauncher-Linux-x86_64.AppImage");
+        List<PrismProcs.Proc> list = List.of(
+                proc(10, 1, img, cwd, img.toString(), "-d", "/home/u/Apps/data"),
+                proc(11, 10, null, cwd, "/tmp/.mount_PrismLabcdef/bin/prismlauncher", "-d", "/home/u/Apps/data"),
+                proc(20, 1, null, cwd, "/opt/Prism/bin/prismlauncher", "--dir=/srv/pdata"),
+                proc(30, 1, null, Path.of("/rel"), "prismlauncher", "-d", "data"),
+                proc(40, 1, null, cwd, "/usr/bin/bash", "-c", "echo prismlauncher"),
+                proc(50, 49, null, cwd, "/tmp/.mount_PrismLzzzzzz/bin/prismlauncher"),
+                proc(60, 1, null, cwd, "/usr/bin/java", "-jar", "vellum-installer.jar"));
+        List<PrismProcs.Running> run = PrismProcs.findPrism(list, 999);
+        MixinTestSupport.eq("AppImage runtime and mounted child merge into one", 4, run.size());
+        MixinTestSupport.check("AppImage program is the file, not the mount", run.get(0).program().equals(img) && !run.get(0).mountOnly());
+        MixinTestSupport.eq("AppImage data dir from the argument", Path.of("/home/u/Apps/data"), run.get(0).dataDir());
+        MixinTestSupport.eq("native binary with dir equals", Path.of("/srv/pdata"), run.get(1).dataDir());
+        MixinTestSupport.eq("relative program and data resolved against the working folder", Path.of("/rel/data"), run.get(2).dataDir());
+        MixinTestSupport.check("a mount without a parent is flagged", run.get(3).mountOnly() && run.get(3).dataDir() == null);
+        MixinTestSupport.check("own pid skipped", PrismProcs.findPrism(list, 10).stream().noneMatch(r -> r.pid() == 10));
+        MixinTestSupport.check("unrelated processes ignored", run.stream().noneMatch(r -> r.pid() == 40 || r.pid() == 60));
+
+        List<PrismProcs.Proc> ps = PrismProcs.parsePs("  123     1 /usr/bin/prismlauncher -d /data\n   99     1 bash\nbad line\n  124   123 \"/tmp/x y/PrismLauncher.AppImage\" --dir=/d\n");
+        MixinTestSupport.check("ps parsed", ps.size() == 3 && ps.get(0).pid() == 123 && ps.get(1).args().equals(List.of("bash")) && ps.get(2).args().get(0).equals("/tmp/x y/PrismLauncher.AppImage")
+                && ps.get(2).ppid() == 123);
+        String pwsh = "\"ProcessId\",\"ParentProcessId\",\"CommandLine\"\n\"5\",\"1\",\"\"\"C:\\Program Files\\Prism\\prismlauncher.exe\"\" -d D:\\data\"\n\"6\",\"1\",\"\"\n";
+        List<PrismProcs.Proc> pw = PrismProcs.parsePowerShell(pwsh);
+        MixinTestSupport.check("PowerShell csv parsed", pw.size() == 1 && pw.get(0).args().get(0).equals("C:\\Program Files\\Prism\\prismlauncher.exe")
+                && PrismProcs.dataArg(pw.get(0).args()).equals("D:\\data"));
+        String wmic = "\nNode,CommandLine,ParentProcessId,ProcessId\nPC,\"C:\\Prism\\prismlauncher.exe\" --dir=E:\\p,4,77\nPC,,0,0\n";
+        List<PrismProcs.Proc> wm = PrismProcs.parseWmic(wmic.replace("PC,\"C:\\Prism", "PC,\"\"\"C:\\Prism").replace("exe\" --dir", "exe\"\" --dir").replace("E:\\p,4,77", "E:\\p\",4,77"));
+        MixinTestSupport.check("wmic csv parsed", wm.size() == 1 && wm.get(0).pid() == 77 && wm.get(0).ppid() == 4 && PrismProcs.dataArg(wm.get(0).args()).equals("E:\\p"));
+
+        Path proc = fresh("procfs");
+        Path d1 = Files.createDirectories(proc.resolve("123"));
+        Files.write(d1.resolve("cmdline"), ("/x/Prism.AppImage\0-d\0/data dir\0").getBytes(StandardCharsets.UTF_8));
+        Files.writeString(d1.resolve("stat"), "123 (Prism Launcher) S 77 1 1 0 -1");
+        Files.createSymbolicLink(d1.resolve("exe"), Path.of("/x/Prism.AppImage"));
+        Files.createDirectories(proc.resolve("self"));
+        Files.createDirectories(proc.resolve("456"));
+        List<PrismProcs.Proc> fs = PrismProcs.procFs(proc).read();
+        MixinTestSupport.check("procfs reader", fs.size() == 1 && fs.get(0).pid() == 123 && fs.get(0).ppid() == 77 && fs.get(0).args().equals(List.of("/x/Prism.AppImage", "-d", "/data dir"))
+                && fs.get(0).exe().equals(Path.of("/x/Prism.AppImage")));
+    }
+
+    static void desktopTests() throws Exception {
+        Path home = Path.of("/home/u");
+        String text = "[Desktop Entry]\nName=Prism Launcher\nExec=env FOO=1 \"/home/u/My Apps/Prism.AppImage\" -d \"~/My Apps/data\" %U\nIcon=prism\nCategories=Game;\n"
+                + "[Desktop Action x]\nExec=ignored\nName=Other\n";
+        DesktopEntries.Entry e = DesktopEntries.parse(Path.of("org.prismlauncher.PrismLauncher.desktop"), text);
+        MixinTestSupport.eq("entry name", "Prism Launcher", e.name());
+        MixinTestSupport.eq("entry program with env and quotes", "/home/u/My Apps/Prism.AppImage", e.program(home));
+        MixinTestSupport.eq("entry data dir with tilde", "/home/u/My Apps/data", e.dataDir(home));
+        MixinTestSupport.eq("icon and categories", "prism|Game;", e.icon() + "|" + e.categories());
+        MixinTestSupport.check("field codes dropped", !e.args(home).contains("%U"));
+        DesktopEntries.Entry fp = DesktopEntries.parse(Path.of("x.desktop"), "[Desktop Entry]\nName=Prism\nExec=/usr/bin/flatpak run --branch=stable org.prismlauncher.PrismLauncher %U\n");
+        MixinTestSupport.check("flatpak entry detected", fp.flatpak(home) && !e.flatpak(home));
+        for (String path : new String[]{"/plain/p.sh", "/with space/p.sh", "/dollar$/and`tick/q\"uote/back\\slash.sh"}) {
+            MixinTestSupport.eq("exec quoting round trip " + path, path, DesktopEntries.execArgs(DesktopEntries.quoteExec(path) + " %U", home).get(0));
+        }
+        Path dir = fresh("deskdir");
+        Files.writeString(dir.resolve("a.desktop"), text);
+        Files.writeString(dir.resolve("firefox.desktop"), "[Desktop Entry]\nName=Firefox\nExec=firefox\n");
+        Files.writeString(dir.resolve("PrismFile.desktop"), "[Desktop Entry]\nName=Game\nExec=/x/y\n");
+        MixinTestSupport.eq("only Prism entries are read", 2, DesktopEntries.read(List.of(dir, dir.resolve("missing"))).size());
+    }
+
+    static void detectionTests() throws Exception {
+        Fx fx = appFixture("det", PrismProcs.noRunner(), PrismProcs.none());
+        List<PrismLocator.Candidate> list = PrismLocator.detect(fx.env());
+        MixinTestSupport.eq("one merged entry", 1, list.size());
+        PrismLocator.Candidate c = list.get(0);
+        MixinTestSupport.check("AppImage kind and program", c.kind() == PrismLocator.Kind.APPIMAGE && c.program().equals(fx.image().toAbsolutePath().normalize()));
+        MixinTestSupport.check("sources listed", c.sources().contains("found on disk") && c.sources().contains("desktop entry org.prismlauncher.PrismLauncher.desktop"));
+        MixinTestSupport.check("data dir from the desktop entry", c.dataDir().equals(fx.data().toAbsolutePath().normalize()) && c.dataSource().equals("desktop entry"));
+        MixinTestSupport.eq("icon and categories remembered", "prism-icon|Game;Custom;", c.icon() + "|" + c.categories());
+        MixinTestSupport.check("label shows kind and data with a short home", c.toString().equals("AppImage, not patched, data: ~/Applications/Prism Launcher/data"));
+        Path procData = Files.createDirectories(fx.appDir().resolve("procdata"));
+        PrismProcs.Reader procs = () -> List.of(proc(10, 1, fx.image(), fx.home(), fx.image().toString(), "-d", procData.toString()),
+                proc(11, 10, null, fx.home(), "/tmp/.mount_PrismLabc/bin/prismlauncher", "-d", procData.toString()));
+        PrismLocator.Candidate run = PrismLocator.detect(fx.env().withProcs(procs)).get(0);
+        MixinTestSupport.check("running process wins the data dir", run.running() && run.pid() == 10 && run.dataDir().equals(procData.toAbsolutePath().normalize())
+                && run.dataSource().equals("process argument") && run.sources().contains("running"));
+        MixinTestSupport.check("running shown in the label and refused by canPatch", run.toString().startsWith("AppImage, running") && !run.canPatch()
+                && run.statusLine().equals("Prism is running. Close it, then press Patch Prism."));
+        List<PrismLocator.Candidate> now = PrismLocator.refreshRunning(fx.env().withProcs(procs), list);
+        MixinTestSupport.check("refresh flips the running flag", now.get(0).running() && now.get(0).toString().contains("running") && !list.get(0).running());
+        List<PrismLocator.Candidate> back = PrismLocator.refreshRunning(fx.env(), now);
+        MixinTestSupport.check("refresh clears it again", !back.get(0).running());
+        Files.delete(fx.home().resolve(".local/share/applications/org.prismlauncher.PrismLauncher.desktop"));
+        Path std = Files.createDirectories(fx.home().resolve(".local/share/PrismLauncher"));
+        PrismLocator.Candidate noDesk = PrismLocator.detect(fx.env()).get(0);
+        MixinTestSupport.check("standard location when nothing else knows", noDesk.dataDir().equals(std.toAbsolutePath().normalize()) && noDesk.dataSource().equals("standard location"));
+        MixinTestSupport.check("a running Prism not on disk is blocked", PrismLocator.detect(fx.env().withProcs(() -> List.of(proc(5, 1, null, fx.home(), "/tmp/.mount_PrismLq/bin/prismlauncher"))))
+                .stream().anyMatch(x -> x.blocked() != null && x.blocked().contains("temporary AppImage mount") && x.running()));
+        Path nativeDir = fresh("det2");
+        Path nbin = prog(nativeDir, "home/PrismLauncher/bin/prismlauncher", binary(31, true, 1, 1, false), true);
+        PrismLocator.Env ne = PrismLocator.Env.of("Linux", nativeDir.resolve("home"), nativeDir.resolve("root"), Map.of())
+                .withProcs(() -> List.of(proc(9, 1, null, nativeDir, nbin.toString(), "--dir=" + nativeDir.resolve("home/pd"))));
+        PrismLocator.Candidate nc = PrismLocator.detect(ne).get(0);
+        MixinTestSupport.check("native running binary gets data from the argument", nc.running() && nc.dataDir().equals(nativeDir.resolve("home/pd").toAbsolutePath().normalize()));
+    }
+
+    static PrismLocator.Candidate only(PrismLocator.Env env) {
+        List<PrismLocator.Candidate> l = PrismLocator.detect(env);
+        return l.get(0);
+    }
+
+    static void appImagePatchTests() throws Exception {
+        RUNS.set(0);
+        RUN_CMDS.clear();
+        RUN_DIRS.clear();
+        Fx fx = appFixture("api", fakeExtract(0, false), PrismProcs.none());
+        byte[] imgBytes = Files.readAllBytes(fx.image());
+        String perms = Files.getPosixFilePermissions(fx.image()).toString();
+        long mtime = Files.getLastModifiedTime(fx.image()).toMillis();
+        Pick pk = bundled("0.0.1-test", "26.3").pick(null);
+        PrismLocator.Candidate c = only(fx.env());
+        MixinTestSupport.check("plan sentence", c.statusLine().startsWith("Will extract the AppImage to ~/Applications/Prism Launcher/PrismLauncher-Vellum/squashfs-root, patch it, add Vellum")
+                && c.statusLine().endsWith("The AppImage itself is not changed."));
+        Report r = PrismFlow.patch(NOTHING, AGENT, c, pk, fx.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        Path pdir = fx.appDir().resolve("PrismLauncher-Vellum");
+        Path root = pdir.resolve("squashfs-root");
+        MixinTestSupport.eq("the extraction ran once", 1, RUNS.get());
+        MixinTestSupport.check("it ran the AppImage's own extraction in a temp folder under our folder", RUN_CMDS.get(0).equals(List.of(fx.image().toAbsolutePath().toString(), "--appimage-extract"))
+                && RUN_DIRS.get(0).getParent().equals(pdir.toAbsolutePath()));
+        MixinTestSupport.check("the temp folder is gone", Files.list(pdir).noneMatch(p -> p.getFileName().toString().startsWith(".extract-")));
+        Path bin = root.resolve("shared/bin/prismlauncher");
+        MixinTestSupport.check("extracted program patched", PrismPatcher.status(bin).state() == PrismPatcher.State.PATCHED && Files.isRegularFile(PrismPatcher.backupOf(bin)));
+        MixinTestSupport.check("the original AppImage is untouched", java.util.Arrays.equals(imgBytes, Files.readAllBytes(fx.image())) && Files.getPosixFilePermissions(fx.image()).toString().equals(perms)
+                && Files.getLastModifiedTime(fx.image()).toMillis() == mtime && !Files.exists(AppImageFlow.backupOf(fx.image())));
+        MixinTestSupport.check("metadata seeded into the detected data dir", Files.isRegularFile(fx.data().resolve("meta/net.vellum/index.json"))
+                && Files.isRegularFile(fx.data().resolve("libraries/net/vellum/vellum-client/0.0.1-test/vellum-client-0.0.1-test.jar")));
+        Path script = fx.appDir().resolve("Prism-Vellum.sh");
+        String st = read(script);
+        MixinTestSupport.check("script is executable", Files.isExecutable(script));
+        MixinTestSupport.check("script execs AppRun with the data dir", st.startsWith("#!/bin/sh\n") && st.contains("exec '" + root.toAbsolutePath() + "/AppRun' -d '" + fx.data().toAbsolutePath() + "' \"$@\"\n")
+                && st.contains("--dir="));
+        Path desk = fx.home().resolve(".local/share/applications/prism-vellum.desktop");
+        DesktopEntries.Entry de = DesktopEntries.parse(desk, read(desk));
+        MixinTestSupport.check("desktop entry name, exec, icon and categories", de.name().equals("Prism Launcher (Vellum)") && de.program(fx.home()).equals(script.toAbsolutePath().toString())
+                && de.icon().equals("prism-icon") && de.categories().equals("Game;Custom;"));
+        var rec = json(pdir.resolve("vellum-appimage.json"));
+        MixinTestSupport.check("record fields", rec.get("appImageSha256").equals(hex("SHA-256", imgBytes)) && rec.get("replaced").equals(Boolean.FALSE)
+                && rec.get("script").equals(script.toAbsolutePath().toString()) && rec.get("dataDir").equals(fx.data().toAbsolutePath().toString()));
+        MixinTestSupport.check("report names what was created", r.text().contains(script.toString()) && r.text().contains(desk.toString()) && r.text().contains("squashfs-root")
+                && r.text().contains("Restart it"));
+        PrismLocator.Candidate after = only(fx.env());
+        MixinTestSupport.check("status patched with start instructions", after.patched() && after.statusLine().startsWith("Patched. Start it with ~/Applications/Prism Launcher/Prism-Vellum.sh"));
+        Report r2 = PrismFlow.patch(NOTHING, AGENT, after, pk, fx.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        MixinTestSupport.check("second run does not extract again", RUNS.get() == 1 && r2.text().contains("already up to date") && r2.text().contains("Already patched"));
+        Report rr = PrismFlow.restore(after);
+        MixinTestSupport.check("restore removes the launchers and the extracted copy", !Files.exists(script) && !Files.exists(desk) && !Files.exists(pdir)
+                && rr.text().contains("Removed " + script) && rr.text().contains("never modified") && java.util.Arrays.equals(imgBytes, Files.readAllBytes(fx.image())));
+        MixinTestSupport.check("status back to not patched", !only(fx.env()).patched());
+        fails("restore twice refused", thrown(() -> PrismFlow.restore(after)), "no Vellum patch");
+
+        Fx up = appFixture("apu", fakeExtract(0, false), PrismProcs.none());
+        RUNS.set(0);
+        PrismFlow.patch(NOTHING, AGENT, only(up.env()), pk, up.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        Files.write(up.image(), appImageBytes(2));
+        up.image().toFile().setExecutable(true);
+        PrismLocator.Candidate stale = only(up.env());
+        MixinTestSupport.check("a changed AppImage is reported as an update", stale.status().state() == PrismPatcher.State.PARTIAL && stale.canPatch() && stale.shortStatus().equals("update available")
+                && stale.statusLine().startsWith("Prism was updated since the last patch. Patch will redo it"));
+        Report ur = PrismFlow.patch(NOTHING, AGENT, stale, pk, up.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        MixinTestSupport.check("the extraction and the patch are redone", RUNS.get() == 2 && ur.text().contains("was updated") && only(up.env()).patched()
+                && var(json(up.appDir().resolve("PrismLauncher-Vellum/vellum-appimage.json")).get("appImageSha256")).equals(hex("SHA-256", appImageBytes(2))));
+
+        Fx rep = appFixture("apr", fakeExtract(0, false), PrismProcs.none());
+        byte[] ob = Files.readAllBytes(rep.image());
+        PrismFlow.patch(NOTHING, AGENT, only(rep.env()), pk, rep.env(), new PrismFlow.Options(true, false), Progress.NONE);
+        Path backup = AppImageFlow.backupOf(rep.image());
+        MixinTestSupport.check("the original was moved aside untouched", java.util.Arrays.equals(ob, Files.readAllBytes(backup)));
+        String repl = read(rep.image());
+        MixinTestSupport.check("the old name is now a script that starts the patched copy", repl.startsWith("#!/bin/sh") && repl.contains("/squashfs-root/AppRun") && Files.isExecutable(rep.image()));
+        MixinTestSupport.check("record says replaced", json(rep.appDir().resolve("PrismLauncher-Vellum/vellum-appimage.json")).get("replaced").equals(Boolean.TRUE));
+        PrismLocator.Candidate rc = only(rep.env());
+        MixinTestSupport.check("replaced setup shows as patched", rc.patched() && rc.kind() == PrismLocator.Kind.APPIMAGE);
+        Report rrep = PrismFlow.restore(rc);
+        MixinTestSupport.check("restore puts the AppImage back and removes everything", java.util.Arrays.equals(ob, Files.readAllBytes(rep.image())) && !Files.exists(backup)
+                && !Files.exists(rep.appDir().resolve("Prism-Vellum.sh")) && !Files.exists(rep.appDir().resolve("PrismLauncher-Vellum")) && rrep.text().contains("Restored the original AppImage"));
+
+        Fx tam = appFixture("apt", fakeExtract(0, false), PrismProcs.none());
+        PrismFlow.patch(NOTHING, AGENT, only(tam.env()), pk, tam.env(), new PrismFlow.Options(true, false), Progress.NONE);
+        Files.write(AppImageFlow.backupOf(tam.image()), "tampered".getBytes());
+        fails("tampered saved original refused", thrown(() -> PrismFlow.restore(only(tam.env()))), "does not match");
+        Files.write(AppImageFlow.backupOf(tam.image()), appImageBytes(1));
+        Files.writeString(tam.image(), "#!/bin/sh\necho changed\n");
+        fails("a changed script is not replaced", thrown(() -> PrismFlow.restore(only(tam.env()))), "not the script");
+
+        String quoted = AppImageFlow.launcherScript(Path.of("/a b/it's/AppRun"), Path.of("/d'ata"));
+        MixinTestSupport.check("script quoting", quoted.contains("exec '/a b/it'\\''s/AppRun' -d '/d'\\''ata' \"$@\""));
+        MixinTestSupport.check("script without a data dir", AppImageFlow.launcherScript(Path.of("/x/AppRun"), null).equals("#!/bin/sh\nexec '/x/AppRun' \"$@\"\n"));
+
+        Fx bad = appFixture("apb", fakeExtract(1, false), PrismProcs.none());
+        fails("failed extraction explained", thrown(() -> PrismFlow.patch(NOTHING, AGENT, only(bad.env()), pk, bad.env(), PrismFlow.DEFAULTS, Progress.NONE)), "bad magic");
+        MixinTestSupport.check("nothing left after a failed extraction", !Files.exists(bad.appDir().resolve("PrismLauncher-Vellum/squashfs-root"))
+                && Files.list(bad.appDir().resolve("PrismLauncher-Vellum")).noneMatch(p -> p.getFileName().toString().startsWith(".extract-")) && !Files.exists(bad.appDir().resolve("Prism-Vellum.sh")));
+        Fx slow = appFixture("aps", fakeExtract(0, true), PrismProcs.none());
+        fails("timeout explained", thrown(() -> PrismFlow.patch(NOTHING, AGENT, only(slow.env()), pk, slow.env(), PrismFlow.DEFAULTS, Progress.NONE)), "too long");
+        Fx plain = appFixture("apn", fakeExtract(0, false), PrismProcs.none());
+        Files.write(plain.image(), "not an appimage".getBytes());
+        fails("a file that is not an AppImage is refused", thrown(() -> PrismFlow.patch(NOTHING, AGENT, only(plain.env()), pk, plain.env(), PrismFlow.DEFAULTS, Progress.NONE)), "not an AppImage");
+        Fx noexec = appFixture("ape", fakeExtract(0, false), PrismProcs.none());
+        noexec.image().toFile().setExecutable(false);
+        RUNS.set(0);
+        fails("a non executable AppImage gets a chmod hint", thrown(() -> PrismFlow.patch(NOTHING, AGENT, only(noexec.env()), pk, noexec.env(), PrismFlow.DEFAULTS, Progress.NONE)), "chmod +x");
+        MixinTestSupport.check("and nothing ran", RUNS.get() == 0);
+        Fx nodata = appFixture("apd", fakeExtract(0, false), PrismProcs.none());
+        Files.delete(nodata.home().resolve(".local/share/applications/org.prismlauncher.PrismLauncher.desktop"));
+        Report nd = PrismFlow.patch(NOTHING, AGENT, only(nodata.env()), pk, nodata.env(), PrismFlow.DEFAULTS, Progress.NONE);
+        MixinTestSupport.check("without a data dir the AppImage is still patched and the user is told", nd.warnings().size() == 1
+                && !read(nodata.appDir().resolve("Prism-Vellum.sh")).contains(" -d "));
+    }
+
+    static String var(Object o) {
+        return String.valueOf(o);
+    }
+
+    static void runningTests() throws Exception {
+        RUNS.set(0);
+        Pick pk = bundled("0.0.1-test", "26.3").pick(null);
+        Fx fx = appFixture("run", fakeExtract(0, false), PrismProcs.none());
+        PrismProcs.Reader procs = () -> List.of(proc(10, 1, fx.image(), fx.home(), fx.image().toString(), "-d", fx.data().toString()));
+        PrismLocator.Env running = fx.env().withProcs(procs);
+        PrismLocator.Candidate c = only(running);
+        Throwable[] t = thrown(() -> PrismFlow.patch(NOTHING, AGENT, c, pk, running, PrismFlow.DEFAULTS, Progress.NONE));
+        MixinTestSupport.check("running Prism refused with the message", t[0] instanceof PrismRunningException && t[0].getMessage().equals("Prism is running. Close it, then press Patch Prism.") && RUNS.get() == 0);
+        Report forced = PrismFlow.patch(NOTHING, AGENT, c, pk, running, new PrismFlow.Options(false, true), Progress.NONE);
+        MixinTestSupport.check("force skips the check", RUNS.get() == 1 && forced.text().contains("Prism-Vellum.sh"));
+        PrismFlow.restore(only(fx.env()));
+
+        StringBuilder out = new StringBuilder();
+        StringBuilder err = new StringBuilder();
+        Bundled bd = bundled("0.0.1-test", "26.3");
+        MixinTestSupport.eq("cli refuses a running Prism with code 3", 3, cli2(out, err, running, bd, "--cli", "prism-patch", "--prism", "auto", "--offline"));
+        MixinTestSupport.check("cli message", err.toString().contains("Prism is running. Close it, then press Patch Prism.") && err.toString().contains("--force-running"));
+        MixinTestSupport.eq("cli force runs it", 0, cli2(out, err, running, bd, "--cli", "prism-patch", "--prism", "auto", "--offline", "--force-running"));
+        MixinTestSupport.check("cli status lists sources and the data dir source", cliOut(running, bd, "--cli", "prism-status").contains("seen: ")
+                && cliOut(running, bd, "--cli", "prism-status").contains("(process argument)") && cliOut(running, bd, "--cli", "prism-status").contains("running"));
+        out.setLength(0);
+        MixinTestSupport.eq("cli restore", 0, cli2(out, err, fx.env(), bd, "--cli", "prism-restore", "--prism", fx.image().toString()));
+        MixinTestSupport.check("cli restore says what it removed", out.toString().contains("Removed ") && out.toString().contains("Done."));
+
+        Fx cl = appFixture("cli", fakeExtract(0, false), PrismProcs.none());
+        out.setLength(0);
+        MixinTestSupport.eq("one click patch through the cli", 0, cli2(out, err, cl.env(), bd, "--cli", "prism-patch", "--prism", "auto", "--offline", "--replace-original"));
+        MixinTestSupport.check("replace flag honoured", Files.exists(AppImageFlow.backupOf(cl.image())) && out.toString().contains(".vellum-orig"));
+        MixinTestSupport.eq("restore through the cli", 0, cli2(new StringBuilder(), err, cl.env(), bd, "--cli", "prism-restore", "--prism", cl.image().toString()));
+        MixinTestSupport.check("original back", !Files.exists(AppImageFlow.backupOf(cl.image())) && AppImageFlow.isAppImage(cl.image()));
+        MixinTestSupport.check("usage documents the exit codes", Cli.usage().contains("3 Prism is running"));
+    }
+
+    static String cliOut(PrismLocator.Env env, Bundled bd, String... args) {
+        StringBuilder out = new StringBuilder();
+        cli2(out, new StringBuilder(), env, bd, args);
+        return out.toString();
+    }
+
     static void realBinaryTest() throws Exception {
         String given = System.getenv("VELLUM_TEST_PRISM_BINARY");
         Path real = given == null || given.isBlank() ? null : Path.of(given);
@@ -1356,6 +1686,26 @@ public class InstallerTest {
             });
             MixinTestSupport.run("prism flow", () -> {
                 flowTests();
+                return null;
+            });
+            MixinTestSupport.run("procs", () -> {
+                procTests();
+                return null;
+            });
+            MixinTestSupport.run("desktop", () -> {
+                desktopTests();
+                return null;
+            });
+            MixinTestSupport.run("detection", () -> {
+                detectionTests();
+                return null;
+            });
+            MixinTestSupport.run("appimage", () -> {
+                appImagePatchTests();
+                return null;
+            });
+            MixinTestSupport.run("running", () -> {
+                runningTests();
                 return null;
             });
             MixinTestSupport.run("real binary", () -> {
