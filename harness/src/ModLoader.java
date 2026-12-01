@@ -40,6 +40,7 @@ final class ModLoader {
         long originStamp;
         Map<String, Long> crcs;
         final Map<String, byte[]> overrides = new java.util.concurrent.ConcurrentHashMap<>();
+        private final Map<String, java.util.jar.Manifest> manifests = new java.util.concurrent.ConcurrentHashMap<>();
 
         @Override
         public String modId() {
@@ -119,13 +120,45 @@ final class ModLoader {
                         shelled = true;
                     }
                 }
-                if (b == raw && !shelled && !overridden) {
-                    return super.findClass(name);
-                }
-                var src = new java.security.CodeSource(getURLs()[0], (java.security.cert.Certificate[]) null);
+                URL from = overridden ? getURLs()[0] : jarOf(findResource(name.replace('.', '/') + ".class"));
+                definePackageOf(name, from);
+                // Never signed: a package cannot mix signed classes with the ones rewritten here.
+                var src = new java.security.CodeSource(from, (java.security.cert.Certificate[]) null);
                 return defineClass(name, b, 0, b.length, new java.security.ProtectionDomain(src, null, this, null));
             } catch (java.io.IOException e) {
                 throw new ClassNotFoundException(name, e);
+            }
+        }
+
+        private URL jarOf(URL resource) {
+            String s = String.valueOf(resource);
+            int end = s.indexOf("!/");
+            if (s.startsWith("jar:") && end > 0) {
+                try {
+                    return java.net.URI.create(s.substring(4, end)).toURL();
+                } catch (java.net.MalformedURLException | IllegalArgumentException e) {
+                    return getURLs()[0];
+                }
+            }
+            return getURLs()[0];
+        }
+
+        private void definePackageOf(String name, URL jar) {
+            int dot = name.lastIndexOf('.');
+            if (dot < 0 || getDefinedPackage(name.substring(0, dot)) != null) {
+                return;
+            }
+            java.util.jar.Manifest manifest = manifests.computeIfAbsent(jar.toString(), k -> {
+                try (JarFile jf = new JarFile(Path.of(jar.toURI()).toFile())) {
+                    java.util.jar.Manifest found = jf.getManifest();
+                    return found == null ? new java.util.jar.Manifest() : found;
+                } catch (java.io.IOException | java.net.URISyntaxException | RuntimeException e) {
+                    return new java.util.jar.Manifest();
+                }
+            });
+            try {
+                definePackage(name.substring(0, dot), manifest, jar);
+            } catch (IllegalArgumentException definedMeanwhile) {
             }
         }
 
