@@ -56,7 +56,7 @@ public class InstallerUiTest {
     }
 
     static AppView demo() {
-        return view(new Scene(), 720, 660, Demo.catalog(null));
+        return view(new Scene(), 720, 720, Demo.catalog(null));
     }
 
     static List<String> order(Scene s) {
@@ -418,7 +418,7 @@ public class InstallerUiTest {
     }
 
     static void layoutTests() {
-        int[][] sizes = {{640, 620}, {720, 660}, {900, 700}, {1400, 900}, {640, 800}, {1920, 1080}};
+        int[][] sizes = {{640, 680}, {720, 720}, {900, 720}, {1400, 900}, {640, 800}, {1920, 1080}};
         for (int[] sz : sizes) {
             for (int tab = 0; tab < 3; tab++) {
                 Scene s = new Scene();
@@ -444,7 +444,7 @@ public class InstallerUiTest {
                 float cw = Math.min(sz[0] - 48f, AppView.MAX_COLUMN);
                 MixinTestSupport.check("card column is centered and capped " + tag, Math.abs(v.card.w - cw) < 0.01 && Math.abs(v.card.x + v.card.w / 2f - sz[0] / 2f) < 0.01);
                 MixinTestSupport.check("vertical order " + tag, v.card.y + v.card.h <= v.install.y && v.install.y + v.install.h <= v.log.y
-                        && v.log.y + v.log.h <= sz[1] && v.log.h >= 40);
+                        && v.log.y + v.log.h <= sz[1] && v.log.h >= 60);
                 boolean cardHolds = true;
                 for (Widget w : s.widgets()) {
                     if (w.visible && w != v.card && w.y > v.card.y && w.y < v.card.y + v.card.h && w.id != v.card.id && !w.id.equals("logo")
@@ -457,7 +457,8 @@ public class InstallerUiTest {
                         : tab == 2 ? v.prismSelect.x + v.prismSelect.w <= v.prismChoose.x && v.prismRestore.x + v.prismRestore.w <= v.prismNote.x
                         : v.serverDir.x + v.serverDir.w <= v.browseServer.x);
                 v.message.show(Message.Kind.ERROR, "The install failed", "word ".repeat(120));
-                MixinTestSupport.check("message and log fit " + tag, v.message.y + v.message.h <= v.log.y && (!v.log.visible || v.log.y + v.log.h <= sz[1] + 0.01 && v.log.h >= 40));
+                MixinTestSupport.check("a long message is capped at three lines " + tag, v.message.lines().size() > 3 && v.message.h <= Message.heightFor(3) + 0.01);
+                MixinTestSupport.check("message and log fit " + tag, v.message.y + v.message.h <= v.log.y && (v.log.visible && v.log.y + v.log.h <= sz[1] + 0.01 && v.log.h >= 60));
                 MixinTestSupport.check("message capped " + tag, v.message.h <= Message.heightFor(Message.MAX_LINES) + 0.01);
                 v.browser.open(Path.of(System.getProperty("java.io.tmpdir")), p -> {
                 });
@@ -497,6 +498,10 @@ public class InstallerUiTest {
         MixinTestSupport.check("word wrap", wrapped.size() >= 3 && wrapped.get(0).equals("alpha beta"));
         List<String> longWord = TextWrap.lines("x".repeat(200), Type.body(12f, false), 60);
         MixinTestSupport.check("long words are split", longWord.size() > 1 && longWord.stream().allMatch(l -> Type.width(Type.body(12f, false), l) <= 61));
+        String path = "Wrote client jar: /home/someone/Applications/PrismLauncher/PrismLauncher-Vellum/squashfs-root/shared/bin/prismlauncher.vellum-orig";
+        List<String> pw = TextWrap.lines(path, Type.mono(12f), 300);
+        MixinTestSupport.check("long paths break at slashes", pw.size() > 1 && pw.stream().skip(1).allMatch(l -> !l.startsWith(" ")) && pw.subList(1, pw.size() - 1).stream().allMatch(l -> l.endsWith("/") || l.endsWith(" "))
+                && pw.stream().allMatch(l -> Type.width(Type.mono(12f), l) <= 301) && String.join("", pw).replace(" ", "").equals(path.replace(" ", "")));
         MixinTestSupport.check("fit left keeps the end", TextWrap.fitLeft("/very/long/path/to/some/folder", Type.mono(12f), 80).startsWith("..."));
         MixinTestSupport.check("fit right keeps the start", TextWrap.fitRight("a long sentence here", Type.mono(12f), 60).endsWith("..."));
 
@@ -537,7 +542,7 @@ public class InstallerUiTest {
         Bundled bundled = new Bundled("0.0.1-test", List.of("26.3"), () -> new ByteArrayInputStream(client), () -> new ByteArrayInputStream(server));
         Scene s = new Scene();
         AppView v = new AppView(s, Hosts.local("127.0.0.1"), bundled, Runnable::run, emptyEnv());
-        s.resize(720, 660);
+        s.resize(720, 720);
         v.loadCatalog((h, b, warn) -> Catalog.load(h, b, true, "ui-test", warn));
         MixinTestSupport.check("catalog loaded through the worker", v.catalog() != null && v.install.enabled() && v.versions.items().size() == 1);
         MixinTestSupport.check("log says ready", v.log.rawLines().contains("Ready."));
@@ -589,7 +594,7 @@ public class InstallerUiTest {
     static AppView prismView(PrismLocator.Env env, Bundled bundled) {
         Scene s = new Scene();
         AppView v = new AppView(s, Hosts.local("127.0.0.1"), bundled, Runnable::run, env);
-        s.resize(720, 660);
+        s.resize(720, 720);
         v.loadCatalog((h, b, warn) -> Catalog.load(h, b, true, "ui-test", warn));
         v.refreshPrism();
         v.prism.choose();
@@ -644,7 +649,9 @@ public class InstallerUiTest {
         MixinTestSupport.check("patch succeeds", v.message.kind() == Message.Kind.SUCCESS && v.message.title().startsWith("Patched Prism"));
         MixinTestSupport.check("program patched", PrismPatcher.status(pick.program()).state() == PrismPatcher.State.PATCHED);
         MixinTestSupport.check("status and restore refreshed", v.prismStatus.text().equals("Patched") && v.prismStatus.tone() == 1 && v.prismRestore.enabled());
-        MixinTestSupport.check("version list seeded", Files.isRegularFile(data.resolve("meta/net.vellum/index.json")));
+        MixinTestSupport.check("client jar placed in the data folder", Files.isRegularFile(data.resolve("libraries/net/vellum/vellum-client/0.0.1-test/vellum-client-0.0.1-test.jar")) && !Files.exists(data.resolve("meta")));
+        MixinTestSupport.check("success shows a short summary and keeps a usable log", v.message.lines().size() <= 3 && !v.message.lines().toString().contains("Wrote") && v.log.visible && v.log.h >= 60
+                && v.message.y + v.message.h <= v.log.y);
         MixinTestSupport.check("log has the steps", v.log.rawLines().stream().anyMatch(l -> l.contains("Install Loader, Vellum")));
         MixinTestSupport.check("dropdown label updated", v.prismSelect.selectedText().contains("patched") && !v.prismSelect.selectedText().contains("not patched"));
         click(s, v.prismRestore);
@@ -721,6 +728,8 @@ public class InstallerUiTest {
                 && Files.isRegularFile(home.resolve(".local/share/applications/prism-vellum.desktop")) && Files.isRegularFile(appDir.resolve("PrismLauncher-Linux-x86_64.AppImage.vellum-orig")));
         MixinTestSupport.check("status says how to start it", v.prismStatus.text().startsWith("Patched. Start it with ~/Applications/PrismLauncher/Prism-Vellum.sh") && v.prismRestore.enabled());
         MixinTestSupport.check("the log lists the created files", v.log.rawLines().stream().anyMatch(l -> l.contains("launcher script")));
+        MixinTestSupport.check("the message is a short summary and the log stays usable", v.message.lines().size() <= 3 && String.join("", v.message.lines()).contains("Prism-Vellum.sh")
+                && v.log.visible && v.log.h >= 60 && v.log.y + v.log.h <= 720.01f);
         click(s, v.prismRestore);
         MixinTestSupport.check("restore through the UI", v.message.title().startsWith("Restored") && vellum.installer.AppImageFlow.isAppImage(image) && !Files.exists(appDir.resolve("Prism-Vellum.sh")));
         MixinTestSupport.check("the button offers the patch again", v.install.enabled() && !v.prismStatus.text().startsWith("Patched"));

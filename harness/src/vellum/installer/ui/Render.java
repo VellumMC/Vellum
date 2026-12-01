@@ -161,6 +161,17 @@ public final class Render {
                     ? v.clientDir.text() : v.serverDir.text()), p -> {
             });
             case "dropdown" -> v.versions.openList();
+            case "prism-appimage-patched" -> {
+                PrismLocator.Candidate c = v.selectedPrism();
+                Path dir = c.program().getParent();
+                v.bar.set(1f, "Done");
+                v.log.add("Patching " + c.program() + " for Vellum 0.2.0...");
+                v.log.add("Wrote patched program: " + dir.resolve("PrismLauncher-Vellum/squashfs-root/shared/bin/prismlauncher"));
+                v.log.add("Wrote backup of the original: " + dir.resolve("PrismLauncher-Vellum/squashfs-root/shared/bin/prismlauncher.vellum-orig"));
+                v.log.add("Wrote launcher script: " + dir.resolve("Prism-Vellum.sh"));
+                v.message.show(Message.Kind.SUCCESS, "Patched Prism for Vellum 0.2.0", "Start Prism with ~/Applications/PrismLauncher/Prism-Vellum.sh or the menu entry "
+                        + "Prism Launcher (Vellum). Details are in the log.");
+            }
             default -> {
             }
         }

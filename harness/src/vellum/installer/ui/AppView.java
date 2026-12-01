@@ -88,7 +88,7 @@ public final class AppView implements Scene.Layout {
         theme = scene.add(new Button(scene, "theme", "Light theme", Button.Style.FLAT));
         card = scene.add(new Panel(scene, "card", false, true));
         capVersion = scene.add(new Label(scene, "cap-version", "Vellum version", Label.Role.CAPTION));
-        capMc = scene.add(new Label(scene, "cap-minecraft", "Minecraft version", Label.Role.CAPTION));
+        capMc = scene.add(new Label(scene, "cap-minecraft", "Minecraft", Label.Role.CAPTION));
         versions = scene.add(new Dropdown(scene, "versions"));
         minecraft = scene.add(new Dropdown(scene, "minecraft"));
         prereleases = scene.add(new Check(scene, "prereleases", "Show prereleases"));

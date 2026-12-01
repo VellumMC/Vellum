@@ -18,22 +18,24 @@ public final class TextWrap {
             StringBuilder line = new StringBuilder();
             for (String word : para.split(" ")) {
                 String trial = line.isEmpty() ? word : line + " " + word;
-                if (Type.width(font, trial) <= width || line.isEmpty()) {
+                if (Type.width(font, trial) <= width) {
                     line.setLength(0);
                     line.append(trial);
-                    while (Type.width(font, line.toString()) > width && line.length() > 1) {
-                        int cut = fit(line.toString(), font, width);
-                        int slash = Math.max(line.lastIndexOf("/", cut - 1), line.lastIndexOf("\\", cut - 1));
-                        if (cut < line.length() && slash >= 1) {
-                            cut = slash + 1;
-                        }
-                        out.add(line.substring(0, cut));
-                        line.delete(0, cut);
-                    }
-                } else {
+                    continue;
+                }
+                if (!line.isEmpty()) {
                     out.add(line.toString());
                     line.setLength(0);
-                    line.append(word);
+                }
+                line.append(word);
+                while (Type.width(font, line.toString()) > width && line.length() > 1) {
+                    int cut = fit(line.toString(), font, width);
+                    int slash = Math.max(line.lastIndexOf("/", cut - 1), line.lastIndexOf("\\", cut - 1));
+                    if (cut < line.length() && slash >= 1) {
+                        cut = slash + 1;
+                    }
+                    out.add(line.substring(0, cut));
+                    line.delete(0, cut);
                 }
             }
             out.add(line.toString());
