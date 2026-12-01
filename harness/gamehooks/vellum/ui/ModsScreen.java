@@ -1,11 +1,14 @@
 package vellum.ui;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.stream.Collectors;
+import java.util.Map;
+import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.ModEnvironment;
 import net.fabricmc.loader.api.metadata.ModMetadata;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -16,29 +19,61 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import vellum.auto.ModList;
 
+/** The installed mods as a grid of tiles under the Vellum tab bar, with the picked mod described underneath. */
 public final class ModsScreen extends Screen {
-    static final int TOP = 58;
+    static final int TOP = 36;
+    static final int STRIP = 44;
 
     final Screen parent;
     List<ModContainer> all = List.of();
+    final Map<String, Boolean> configurable = new HashMap<>();
     ModContainer selected;
-    PickList<ModContainer> list;
+    TileGrid<ModContainer> grid;
     EditBox search;
+    Chips chips;
     Button settings;
-    int listWidth;
     String filter = "";
+    int side;
 
     public ModsScreen(Screen parent) {
         super(Component.literal("Mods"));
         this.parent = parent;
     }
 
+    boolean has(ModContainer m) {
+        return configurable.computeIfAbsent(m.getMetadata().getId(), id -> ModConfigs.of(id) != null);
+    }
+
+    boolean fits(ModContainer m, int filter) {
+        ModEnvironment env = m.getMetadata().getEnvironment();
+        return switch (filter) {
+            case 1 -> env == ModEnvironment.CLIENT;
+            case 2 -> env == ModEnvironment.SERVER;
+            case 3 -> has(m);
+            default -> true;
+        };
+    }
+
     @Override
     protected void init() {
+        addRenderableWidget(new TabBar(parent, 0, width));
         all = ModList.installed(FabricLoader.getInstance().getAllMods());
-        listWidth = Math.max(150, Math.min(260, width * 9 / 20));
-        search = new EditBox(font, 8, 32, listWidth, 18, Component.literal("Search mods"));
-        search.setHint(Component.literal("Search installed mods"));
+        int[] n = new int[4];
+        for (int f = 0; f < 4; f++) {
+            for (ModContainer m : all) {
+                if (fits(m, f)) {
+                    n[f]++;
+                }
+            }
+        }
+        chips = addRenderableWidget(new Chips(8, TOP, List.of("All " + n[0], "Client " + n[1], "Server " + n[2], "Has settings " + n[3]), i -> {
+            side = i;
+            fill();
+        }));
+        chips.picked = side;
+        int sw = Math.min(170, width - 8 - chips.getWidth() - 16);
+        search = new EditBox(font, width - 8 - sw, TOP, sw, 16, Component.literal("Search mods"));
+        search.setHint(Component.literal("Search"));
         search.setMaxLength(48);
         search.setValue(filter);
         search.setResponder(text -> {
@@ -46,40 +81,35 @@ public final class ModsScreen extends Screen {
             fill();
         });
         addRenderableWidget(search);
-        list = new PickList<>(listWidth, height - TOP - 36, TOP, 38, this::select);
-        list.setX(8);
-        addRenderableWidget(list);
-        int buttons = Math.min(110, (width - 32) / 4);
-        int left = (width - buttons * 4 - 12) / 2;
+        int stripY = height - 30 - STRIP - 6;
+        grid = addRenderableWidget(new TileGrid<>(8, TOP + 22, width - 16, stripY - TOP - 22 - 4, this::select));
         settings = addRenderableWidget(Button.builder(Component.literal("Settings"), b -> openSettings())
-                .bounds(left, height - 24, buttons, 20).build());
-        addRenderableWidget(Button.builder(Component.literal("Find mods"), b -> Minecraft.getInstance().setScreenAndShow(
-                new ModBrowserScreen(this, PackEditScreen.modsFolder(), "your mods folder"))).bounds(left + buttons + 4, height - 24, buttons, 20).build());
+                .bounds(width - 8 - 74, stripY + (STRIP - 18) / 2, 70, 18).build());
+        int buttons = Math.min(130, (width - 32) / 2);
         addRenderableWidget(Button.builder(Component.literal("Open mods folder"), b -> ProblemScreen.openFolder())
-                .bounds(left + (buttons + 4) * 2, height - 24, buttons, 20).build());
-        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
-                .bounds(left + (buttons + 4) * 3, height - 24, buttons, 20).build());
+                .bounds(width / 2 - buttons - 2, height - 25, buttons, 20).build());
+        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 + 2, height - 25, buttons, 20).build());
         ModContainer keep = selected;
         fill();
         if (keep != null) {
-            list.select(keep);
+            grid.select(keep);
         }
-        if (list.picked() == null && !list.children().isEmpty()) {
-            list.setSelected(list.children().get(0));
+        if (grid.picked < 0 && !grid.tiles.isEmpty()) {
+            grid.choose(0);
         }
     }
 
     void fill() {
         String f = filter.strip().toLowerCase(Locale.ROOT);
-        List<ModContainer> shown = all.stream().filter(m -> f.isEmpty() || m.getMetadata().getName().toLowerCase(Locale.ROOT).contains(f)
-                || m.getMetadata().getId().toLowerCase(Locale.ROOT).contains(f)).toList();
-        list.fill(shown, m -> m.getMetadata().getName(), m -> m.getMetadata().getVersion().getFriendlyString(), IconStore::mod);
+        List<ModContainer> shown = all.stream().filter(m -> fits(m, side) && (f.isEmpty()
+                || m.getMetadata().getName().toLowerCase(Locale.ROOT).contains(f) || m.getMetadata().getId().toLowerCase(Locale.ROOT).contains(f))).toList();
+        grid.fill(shown, m -> m.getMetadata().getName(), IconStore::mod);
     }
 
     void select(ModContainer mod) {
         selected = mod;
         if (settings != null) {
-            settings.active = mod != null && ModConfigs.of(mod.getMetadata().getId()) != null;
+            settings.active = mod != null && has(mod);
         }
     }
 
@@ -109,54 +139,22 @@ public final class ModsScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        Style.bar(g, width, 0, 24, true);
-        IconStore.draw(g, IconStore.logo(), 8, 4, 16);
-        g.text(font, "Mods", 30, 8, Style.WHITE);
-        Style.chip(g, all.size() + " installed", 30 + font.width("Mods") + 8, 6, Style.GOLD);
-        Style.bar(g, width, height - 30, height, false);
-        int x = listWidth + 16;
-        int bottom = height - 36;
-        Style.card(g, x, 32, width - 8, bottom);
+        g.fill(0, height - 30, width, height, Style.BODY);
+        g.fill(0, height - 30, width, height - 29, Style.EDGE);
+        int y = height - 30 - STRIP - 6;
+        Style.card(g, 8, y, width - 8, y + STRIP);
         if (selected == null) {
-            g.text(font, all.isEmpty() ? "No mods installed" : "No mod matches that search", x + 10, 44, Style.GREY);
+            g.text(font, all.isEmpty() ? "No mods installed" : "No mod matches", 18, y + 18, Style.GREY);
             return;
         }
         ModMetadata m = selected.getMetadata();
-        int room = width - 8 - x - 20;
-        g.enableScissor(x + 1, 33, width - 9, bottom - 1);
-        IconStore.draw(g, IconStore.mod(selected), x + 10, 42, 48);
-        g.text(font, PickList.Row.fit(m.getName(), room - 58), x + 68, 46, Style.WHITE);
-        g.text(font, PickList.Row.fit(m.getVersion().getFriendlyString() + "   " + m.getId(), room - 58), x + 68, 58, Style.GREY);
-        int cx = x + 68;
-        switch (m.getEnvironment()) {
-            case CLIENT -> cx = Style.chip(g, "Client", cx, 70, Style.EDGE);
-            case SERVER -> cx = Style.chip(g, "Server", cx, 70, Style.EDGE);
-            default -> {
-            }
-        }
-        if (!m.getLicense().isEmpty()) {
-            cx = Style.chip(g, String.join(", ", m.getLicense()), cx, 70, Style.GOLD);
-        }
-        int bundled = selected.getContainedMods().size();
-        if (bundled > 0) {
-            Style.chip(g, bundled + (bundled == 1 ? " bundled mod" : " bundled mods"), cx, 70, Style.GREY);
-        }
-        int y = 96;
-        String authors = m.getAuthors().stream().map(p -> p.getName()).collect(Collectors.joining(", "));
-        if (!authors.isEmpty()) {
-            g.text(font, "By", x + 10, y, Style.GREY);
-            y = line(g, authors, x + 24, y, room - 14, 0xFFE0DBF2);
-        }
-        line(g, m.getDescription(), x + 10, y + 6, room, Style.WHITE);
-        g.disableScissor();
-    }
-
-    int line(GuiGraphicsExtractor g, String text, int x, int y, int room, int color) {
-        if (text.isEmpty()) {
-            return y;
-        }
-        Component c = Component.literal(text);
-        g.textWithWordWrap(font, c, x, y, room, color);
-        return y + font.wordWrapHeight(c, room) + 3;
+        IconStore.draw(g, IconStore.mod(selected), 14, y + 6, 32);
+        int room = width - 16 - 60 - 90;
+        g.text(font, PickList.Row.fit(m.getName(), room), 54, y + 7, Style.WHITE);
+        int cx = 54 + Math.min(font.width(m.getName()), room) + 8;
+        g.text(font, m.getVersion().getFriendlyString(), cx, y + 7, Style.GREY);
+        String by = m.getAuthors().isEmpty() ? "" : "By " + m.getAuthors().iterator().next().getName();
+        g.text(font, PickList.Row.fit(by.isEmpty() ? m.getId() : by + "   " + m.getId(), room), 54, y + 18, Style.GREY);
+        g.text(font, PickList.Row.fit(m.getDescription().replace('\n', ' '), room), 54, y + 30, 0xFFE0DBF2);
     }
 }

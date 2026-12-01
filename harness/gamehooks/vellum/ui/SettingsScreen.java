@@ -9,8 +9,19 @@ public final class SettingsScreen extends VellumScreen {
     }
 
     @Override
+    boolean showTitle() {
+        return false;
+    }
+
+    @Override
+    protected void init() {
+        super.init();
+        addRenderableWidget(new TabBar(parent, 3, width));
+    }
+
+    @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        g.centeredText(font, "There is nothing to configure yet.", width / 2, 48, 0xFFA0A0A0);
+        g.centeredText(font, "There is nothing to configure yet.", width / 2, 60, 0xFFA0A0A0);
     }
 }

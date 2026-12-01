@@ -15,6 +15,7 @@ final class Style {
     static final int ROW = 0xFF2A2248;
     static final int ROW_HOVER = 0xFF3F3175;
     static final int ROW_PICKED = 0xFF5A40C8;
+    static final int PICKED_FACE = 0xFF5A40C8;
     static final int GOLD = 0xFFF2B84B;
     static final int GREY = 0xFFAAA4BE;
     static final int WHITE = 0xFFFFFFFF;

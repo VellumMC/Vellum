@@ -18,7 +18,7 @@ import vellum.pack.PackImport;
 
 /** Lists the packs, makes new ones, imports .mrpack and .zip files, and picks which pack the game loads. */
 public final class PacksScreen extends Screen {
-    static final int TOP = 54;
+    static final int TOP = 62;
 
     final Screen parent;
     PickList<Packs.Pack> list;
@@ -38,14 +38,15 @@ public final class PacksScreen extends Screen {
 
     @Override
     protected void init() {
+        addRenderableWidget(new TabBar(parent, 2, width));
         listWidth = Math.max(140, Math.min(240, width * 9 / 20));
-        file = new EditBox(font, 8, 28, width - 196, 18, Component.literal("Pack file"));
+        file = new EditBox(font, 8, 36, width - 196, 18, Component.literal("Pack file"));
         file.setHint(Component.literal("Path of a .mrpack or .zip file"));
         file.setMaxLength(512);
         addRenderableWidget(file);
-        addRenderableWidget(Button.builder(Component.literal("Import"), b -> importFile(file.getValue())).bounds(width - 184, 27, 84, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("Import"), b -> importFile(file.getValue())).bounds(width - 184, 35, 84, 20).build());
         addRenderableWidget(Button.builder(Component.literal("New pack"), b -> Minecraft.getInstance().setScreenAndShow(
-                new PromptScreen(this, "New pack", "Name the pack", this::create))).bounds(width - 92, 27, 84, 20).build());
+                new PromptScreen(this, "New pack", "Name the pack", this::create))).bounds(width - 92, 35, 84, 20).build());
         list = new PickList<>(listWidth, height - TOP - 62, TOP, p -> {
             chosen = p;
             update();
@@ -172,8 +173,6 @@ public final class PacksScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        String active = Packs.active();
-        g.centeredText(font, "Modpacks   in use: " + (active.isEmpty() ? "none" : active), width / 2, 12, 0xFFFFFFFF);
         int x = listWidth + 20;
         int room = width - x - 8;
         if (chosen != null) {

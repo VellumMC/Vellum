@@ -20,6 +20,10 @@ public abstract class VellumScreen extends Screen {
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose()).bounds(width / 2 - 100, height - 28, 200, 20).build());
     }
 
+    boolean showTitle() {
+        return true;
+    }
+
     @Override
     public void onClose() {
         Minecraft.getInstance().setScreenAndShow(parent);
@@ -28,6 +32,8 @@ public abstract class VellumScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
         super.extractRenderState(g, mouseX, mouseY, delta);
-        g.centeredText(font, title, width / 2, 16, 0xFFFFFFFF);
+        if (showTitle()) {
+            g.centeredText(font, title, width / 2, 16, 0xFFFFFFFF);
+        }
     }
 }
